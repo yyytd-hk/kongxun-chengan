@@ -1319,18 +1319,26 @@ function handleEventRoutes({ method, url, request, response, success, readJsonBo
   if (reviewMatch && method === "POST") {
     return readJsonBody(request).then((body) => {
       const user = requireRoles(currentUser, ["operations"]);
+      if (user.roleKey && user.roleKey !== "intake") {
+        throw new BusinessApiError(403, "飞机拍摄报告只能由受理部门审理", "INTAKE_REVIEW_REQUIRED");
+      }
       const decision = String(body.decision || "").toLowerCase();
-      if (!["confirm", "confirmed", "reject", "rejected"].includes(decision)) {
-        throw new BusinessApiError(400, "复核决定必须是 confirm 或 reject", "INVALID_DECISION");
+      if (!["confirm", "confirmed", "reject", "rejected", "doubt", "doubtful"].includes(decision)) {
+        throw new BusinessApiError(400, "复核决定必须是 confirm、doubt 或 reject", "INVALID_DECISION");
       }
       const confirmed = decision.startsWith("confirm");
+      const doubtful = decision.startsWith("doubt");
       const now = nowIso();
+      const event = db.prepare("SELECT * FROM events WHERE id = ?").get(reviewMatch[1]);
+      if (!event) {
+        throw new BusinessApiError(404, "事件不存在", "EVENT_NOT_FOUND");
+      }
       const result = db.prepare(`
         UPDATE events SET
           status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
         WHERE id = ?
       `).run(
-        confirmed ? "已确认" : "已驳回",
+        confirmed ? "已确认" : doubtful ? "存疑待复检" : "已驳回",
         String(body.note || ""),
         user.id,
         now,
@@ -1340,11 +1348,45 @@ function handleEventRoutes({ method, url, request, response, success, readJsonBo
       if (!result.changes) {
         throw new BusinessApiError(404, "事件不存在", "EVENT_NOT_FOUND");
       }
+      let recheckTask = null;
+      if (doubtful) {
+        const taskId = nextDatedId(db, "TASK", "tasks");
+        db.prepare(`
+          INSERT INTO tasks (
+            id, title, type, priority, source, region, roi_count, roi_ids_json,
+            status, status_tone, deadline, deadline_at, deadline_tone, requirement,
+            owner, data_scope, created_by, created_at, updated_at
+          ) VALUES (?, ?, '飞机复检', ?, '受理部门存疑退回', ?, 0, '[]',
+            '待接单', 'orange', '待安排顺带复检', NULL, 'safe', ?,
+            '待分配', 'formal', ?, ?, ?)
+        `).run(
+          taskId,
+          `${event.title} · 复检`,
+          event.priority,
+          event.region,
+          `对事件“${event.title}”进行复检，核实后回传影像至受理部门。`,
+          user.id,
+          now,
+          now,
+        );
+        recheckTask = mapTask(db.prepare("SELECT * FROM tasks WHERE id = ?").get(taskId));
+        createNotification({
+          audienceRole: "field",
+          type: "intake_recheck_requested",
+          title: "受理部门存疑退回复检",
+          message: `${event.title} · ${taskId}`,
+          resourceType: "task",
+          resourceId: taskId,
+        });
+      }
       writeAudit(request, currentUser, "event.review", "event", reviewMatch[1], {
         decision,
         note: body.note || "",
       });
-      success(response, mapEvent(db.prepare("SELECT * FROM events WHERE id = ?").get(reviewMatch[1])));
+      success(response, {
+        ...mapEvent(db.prepare("SELECT * FROM events WHERE id = ?").get(reviewMatch[1])),
+        recheckTask,
+      });
       return true;
     });
   }
@@ -1588,6 +1630,9 @@ function handleWorkOrderRoutes({
 
     if (action === "verify-evidence") {
       const user = requireRoles(currentUser, ["operations"]);
+      if (user.roleKey && user.roleKey !== "intake") {
+        throw new BusinessApiError(403, "复检结果只能由受理部门审理", "INTAKE_REVIEW_REQUIRED");
+      }
       const citizenReport = db.prepare("SELECT 1 FROM citizen_reports WHERE work_order_id = ?").get(workOrderId);
       if (citizenReport && (workOrder.board_column !== "review" || !workOrder.submitted_at || workOrder.status === "待管理确认")) {
         throw new BusinessApiError(409, "关联群众上报的工单必须提交整改后才能验收", "CITIZEN_WORK_ORDER_NOT_READY");
@@ -1602,8 +1647,8 @@ function handleWorkOrderRoutes({
       let status = workOrder.status;
       let column = workOrder.board_column;
       let closedAt = null;
-      let requiresManagementConfirmation = false;
-      let approval = null;
+      const requiresManagementConfirmation = false;
+      const approval = null;
       let verification = null;
 
       if (decision === "RETURN") {
@@ -1631,34 +1676,9 @@ function handleWorkOrderRoutes({
           now,
         );
         verification = { id: verificationId, verificationReason: reason, status: "pending" };
-      } else if (workOrder.priority === "S0") {
-        status = "待管理确认";
-        column = "review";
-        requiresManagementConfirmation = true;
-        const approvalId = newId("APR");
-        db.prepare(`
-          INSERT INTO approvals (
-            id, title, priority, description, requester, requested_time, type,
-            status, data_scope, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'formal', ?, ?)
-        `).run(
-          approvalId,
-          `S0 事件验收关闭确认 [${workOrderId}]：${workOrder.title}`,
-          workOrder.priority,
-          `[${workOrderId}] ${
-            body.comment || "受理部门已完成现场证据初验，提交总监督部门确认。"
-          }`,
-          `${user.name} · 受理部门`,
-          now,
-          "高风险关闭",
-          now,
-          now,
-        );
-        approval = { id: approvalId, status: "pending" };
       } else {
-        status = "已关闭";
-        column = "closed";
-        closedAt = now;
+        status = "待结项";
+        column = "review";
       }
 
       db.prepare(`
@@ -1687,14 +1707,14 @@ function handleWorkOrderRoutes({
         workOrderId,
         { decision, method, status },
       );
-      if (decision === "PASS" && requiresManagementConfirmation) {
+      if (decision === "PASS") {
         createNotification({
-          audienceRole: "leader",
-          type: "management_confirmation",
-          title: "S0 整改验收待确认",
-          message: `工单 ${workOrderId} 已完成业务初验，等待总监督部门确认关闭。`,
-          resourceType: "approval",
-          resourceId: approval?.id || null,
+          audienceRole: "operations",
+          type: "qualified_result_pending_closure",
+          title: "受理判定合格，待派遣结项",
+          message: `工单 ${workOrderId} 已由受理部门判定合格，请派遣部门执行结项。`,
+          resourceType: "work_order",
+          resourceId: workOrderId,
         });
       } else if (decision === "RETURN") {
         createNotification({
@@ -1742,17 +1762,13 @@ function handleWorkOrderRoutes({
     }
 
     if (action === "close") {
-      requireRoles(currentUser, ["leader", "operations"]);
-      const activeCitizenReport = db.prepare("SELECT 1 FROM citizen_reports WHERE work_order_id = ? AND status = 'processing'").get(workOrderId);
-      if (activeCitizenReport) {
-        throw new BusinessApiError(409, "关联群众上报的工单须通过正式验收后关闭", "CITIZEN_WORK_ORDER_REQUIRES_VERIFICATION");
+      const user = requireRoles(currentUser, ["operations"]);
+      if (user.roleKey && user.roleKey !== "dispatch") {
+        throw new BusinessApiError(403, "结项只能由派遣部门执行", "DISPATCH_CLOSURE_REQUIRED");
       }
-      if (workOrder.priority === "S0" && currentUser.user.role !== "leader") {
-        throw new BusinessApiError(
-          403,
-          "S0 工单必须由总监督部门确认关闭",
-          "MANAGEMENT_CONFIRMATION_REQUIRED",
-        );
+      const activeCitizenReport = db.prepare("SELECT 1 FROM citizen_reports WHERE work_order_id = ? AND status = 'processing'").get(workOrderId);
+      if (activeCitizenReport && workOrder.review_decision !== "PASS") {
+        throw new BusinessApiError(409, "关联群众上报的工单须通过正式验收后关闭", "CITIZEN_WORK_ORDER_REQUIRES_VERIFICATION");
       }
       db.prepare(`
         UPDATE work_orders SET status = '已关闭', board_column = 'closed',

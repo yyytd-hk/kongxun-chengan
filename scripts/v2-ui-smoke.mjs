@@ -182,6 +182,7 @@ async function inspectWorkspace(role, expectedNav) {
       hash: location.hash,
       title: document.title,
       nav,
+      userNameOnly: Boolean(document.querySelector(".topbar .user-full-name")) && !document.querySelector(".topbar .avatar"),
       overflow,
       bodySize,
       contentWidth: content?.getBoundingClientRect().width || 0,
@@ -191,6 +192,7 @@ async function inspectWorkspace(role, expectedNav) {
   })()`);
   assert.match(state.shellClass, new RegExp(`role-${role}`));
   assert.equal(state.overflow, false, `${role} 页面出现横向溢出`);
+  assert.equal(state.userNameOnly, true, `${role} 右上角仍显示姓氏头像或职位信息`);
   assert.ok(state.bodySize >= 14, `${role} 正文字号小于 14px`);
   assert.ok(state.maxRadius <= 0.5, `${role} 仍存在圆角组件`);
   for (const label of expectedNav) {
@@ -204,6 +206,11 @@ async function auditPageBackgrounds(role, page) {
   await waitForExpression(
     `location.hash === ${JSON.stringify(`#${page}`)} && Boolean(document.querySelector(".content"))`,
   );
+  if (page === "intake-recheck-review") {
+    await waitForExpression(
+      `Boolean(document.querySelector("#verification-detail .card")) || (Boolean(document.querySelector("#verification-detail .empty-state")) && !document.querySelector("#verification-detail").innerText.includes("正在加载"))`,
+    );
+  }
   await sleep(280);
   const state = await evaluate(`(() => {
     const visible = [...document.querySelectorAll("body *")].filter((element) => {
@@ -238,6 +245,28 @@ async function auditPageBackgrounds(role, page) {
     0,
     `${role}/${page} 仍存在白色填充：${JSON.stringify(state.whiteFill.slice(0, 12))}`,
   );
+}
+
+async function auditOpenModal(triggerSelector, label, slug = "dialog") {
+  await evaluate(`document.querySelector(${JSON.stringify(triggerSelector)})?.click()`);
+  await waitForExpression(`Boolean(document.querySelector(".modal"))`);
+  await sleep(260);
+  const whiteFill = await evaluate(`[...document.querySelectorAll(".modal *")].filter((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+    if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
+    const [, r, g, b, alpha = "1"] = match;
+    return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+  }).map((element) => ({
+    tag: element.tagName,
+    className: String(element.className || ""),
+    text: element.innerText?.slice(0, 40) || ""
+  }))`);
+  assert.equal(whiteFill.length, 0, `${label}存在白色填充：${JSON.stringify(whiteFill.slice(0, 12))}`);
+  await screenshot(`modal-${slug}.png`);
+  await evaluate(`document.querySelector(".modal [data-modal-close]")?.click()`);
+  await waitForExpression(`!document.querySelector(".modal")`);
 }
 
 try {
@@ -349,8 +378,8 @@ try {
 
   const roleChecks = [
     { role: "leader", username: "manager01", password: "Manager01", home: "leader-dashboard", nav: ["全域态势", "紧急任务"], routes: ["leader-dashboard", "leader-risks", "leader-approvals", "leader-applications", "leader-emergency"] },
-    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理审理", "群众上报", "流转工单"], routes: ["ops-dashboard", "ops-review", "ops-citizen-reports", "ops-tasks", "ops-workorders", "ops-events"] },
-    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["整改派遣", "复检与结项", "区域与周期规则"], routes: ["ops-dashboard", "ops-workorders", "ops-tasks", "ops-roi", "ops-verification", "ops-events"] },
+    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理总工作台", "群众报告", "飞机拍摄报告", "复检结果审理", "已转派遣"], routes: ["ops-dashboard", "ops-citizen-reports", "intake-pilot-reports", "intake-recheck-review", "intake-forwarded"] },
+    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["派遣总工作台", "待派遣任务", "定期巡检", "结项处理"], routes: ["ops-dashboard", "dispatch-queue", "dispatch-periodic", "dispatch-closure"] },
     { role: "pilot", username: "pilot01", password: "Pilot01", home: "field-tasks", nav: ["任务中心", "航线设计", "地图与禁飞区"], routes: ["field-tasks", "field-route", "ops-events", "field-flight", "field-records"] },
     { role: "rectifier", username: "rectifier01", password: "Rectify01", home: "field-tasks", nav: ["待整改", "整改反馈", "处置记录"], routes: ["field-tasks", "field-rectify", "field-rectification-records"] },
   ];
@@ -359,6 +388,11 @@ try {
   for (const item of roleChecks) {
     await loginInBrowser({ role: item.role, username: item.username, password: item.password, home: item.home });
     results[item.role] = await inspectWorkspace(item.role, item.nav);
+    await auditOpenModal(
+      '[data-action="open-notifications"]',
+      `${item.role}通知中心`,
+      `notifications-${item.role}`,
+    );
     if (item.role === "leader") {
       const leaderTop = await evaluate(`(() => {
         const content = document.querySelector(".content");
@@ -382,6 +416,24 @@ try {
     }
     for (const page of item.routes) {
       await auditPageBackgrounds(item.role, page);
+    }
+    if (item.role === "leader") {
+      await evaluate(`location.hash = "leader-risks"`);
+      await waitForExpression(`Boolean(document.querySelector('[data-action="view-risk"]'))`);
+      await auditOpenModal('[data-action="view-risk"]', "风险详情弹窗", "risk-detail");
+      await evaluate(`location.hash = "leader-approvals"`);
+      await waitForExpression(`Boolean(document.querySelector('[data-action="open-approval"]'))`);
+      await auditOpenModal('[data-action="open-approval"]', "重大审批弹窗", "approval-detail");
+    }
+    if (item.role === "intake") {
+      await evaluate(`location.hash = "intake-pilot-reports"`);
+      await waitForExpression(`Boolean(document.querySelector('[data-action="open-event"]'))`);
+      await auditOpenModal('[data-action="open-event"]', "飞机报告详情弹窗", "pilot-report-detail");
+    }
+    if (item.role === "dispatch") {
+      await evaluate(`location.hash = "dispatch-queue"`);
+      await waitForExpression(`Boolean(document.querySelector('[data-action="dispatch-workorder"]'))`);
+      await auditOpenModal('[data-action="dispatch-workorder"]', "整改派单弹窗", "dispatch-workorder");
     }
     await evaluate(`location.hash = ${JSON.stringify(`#${item.home}`)}`);
     await waitForExpression(`location.hash === ${JSON.stringify(`#${item.home}`)}`);

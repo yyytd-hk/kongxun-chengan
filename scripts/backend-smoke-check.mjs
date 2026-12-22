@@ -232,19 +232,20 @@ async function checkCitizenFlow() {
   await rejectStatus(redeem("insufficient-points-key"), 409, /积分余额不足/);
 
   cookie = operatorCookie;
-  await rejectStatus(post(firstPath + "/review", { action: "accept" }), 400, /责任部门/);
-  await post(firstPath + "/review", { action: "accept", department: "市政设施部门" });
+  await post(firstPath + "/review", { action: "accept" });
   const acceptedFirst = await request(firstPath);
-  assert.equal(acceptedFirst.assignedDepartment, "市政设施部门");
+  assert.equal(acceptedFirst.assignedDepartment, null);
   assert.equal(
     acceptedFirst.history.at(-1).message,
     "感谢反馈，感谢您对空巡城安受理工作的支持。",
   );
   await rejectStatus(post(firstPath + "/review", { action: "complete", message: "不应允许直接办结" }), 400);
-  await post(secondPath + "/review", { action: "accept", department: "排水防涝部门" });
-  assert.equal((await request(secondPath)).assignedDepartment, "排水防涝部门");
+  await post(secondPath + "/review", { action: "accept" });
+  assert.equal((await request(secondPath)).assignedDepartment, null);
+  await login("dispatch", "dispatch01", "Dispatch01");
+  const dispatchCookie = cookie;
   const linked = await post(secondPath + "/review", {
-    action: "createWorkOrder", department: "市政设施部门", priority: "S1", title: "群众上报测试整改",
+    action: "assignDispatch", department: "市政设施部门", priority: "S1", title: "群众上报测试整改",
   });
   assert.match(linked.workOrderId, /^WO-\d{8}-\d{3,}$/);
   const workPath = "/api/work-orders/" + linked.workOrderId;
@@ -257,7 +258,7 @@ async function checkCitizenFlow() {
   assert.equal(sourcePhoto.status, 200);
   assert.ok((await sourcePhoto.arrayBuffer()).byteLength > 0);
   await rejectStatus(post(workPath + "/close", {}), 409);
-  await rejectStatus(post(workPath + "/verify-evidence", { decision: "PASS" }), 409);
+  await rejectStatus(post(workPath + "/verify-evidence", { decision: "PASS" }), 403);
   await login("rectifier", "rectifier01", "Rectify01");
   await post(workPath + "/accept", {});
   const evidence = new FormData();
@@ -270,6 +271,8 @@ async function checkCitizenFlow() {
   await post(workPath + "/rectification", { note: "整改完成", evidenceFileIds: [file.fileId], captureSource: "APP_CAMERA" });
   cookie = operatorCookie;
   await post(workPath + "/verify-evidence", { decision: "PASS", comment: "整改完成，感谢您的反馈" });
+  cookie = dispatchCookie;
+  await post(workPath + "/close", {});
 
   cookie = firstCookie;
   const finished = await request(firstPath);
@@ -290,6 +293,8 @@ async function checkCitizenFlow() {
       .length,
     1,
   );
+  const walletCookie = firstCookie;
+  cookie = walletCookie;
   const wallet = await request(base + "/wallet");
   assert.equal(wallet.balance, 12);
   assert.equal(wallet.entries.filter((entry) => entry.kind === "report").length, 1);
@@ -701,31 +706,22 @@ try {
       comment: "测试 S0 现场证据初验通过",
     }),
   });
-  assert.equal(verification.requiresManagementConfirmation, true);
-  assert.ok(verification.approval?.id);
+  assert.equal(verification.workOrder.status, "待结项");
+  assert.equal(verification.requiresManagementConfirmation, false);
   const operationsNotifications = await request("/api/notifications");
   assert.ok(
-    operationsNotifications.some((item) => item.type === "rectification_submitted"),
-    "Rectification should notify business operations.",
+    operationsNotifications.some((item) => item.type === "qualified_result_pending_closure"),
+    "Qualified result should notify dispatch for closure.",
   );
 
   await logout();
-  await login("leader", "manager01", "Manager01");
-  const leaderNotifications = await request("/api/notifications");
-  assert.ok(
-    leaderNotifications.some((item) => item.type === "management_confirmation"),
-    "S0 verification should notify management.",
-  );
-  const approvals = await request("/api/leader/approvals?status=pending");
-  const createdApproval = approvals.find((item) => item.id === verification.approval.id);
-  assert.ok(createdApproval, "S0 verification should create a management approval.");
-  await request(`/api/leader/approvals/${encodeURIComponent(createdApproval.id)}/approve`, {
-    method: "POST",
-    body: JSON.stringify({ comment: "后端冒烟测试批准" }),
-  });
+  await login("dispatch", "dispatch01", "Dispatch01");
+  await request("/api/work-orders/WO-1207-004/close", { method: "POST", body: "{}" });
   const workOrders = await request("/api/work-orders");
   const closedOrder = workOrders.find((item) => item.id === "WO-1207-004");
   assert.equal(closedOrder.column, "closed");
+  await logout();
+  await login("leader", "manager01", "Manager01");
   const finalAuditLogs = await request("/api/audit-logs?limit=100");
   assert.ok(finalAuditLogs.length >= 5);
   const backup = await request("/api/system/backup", {
@@ -763,7 +759,7 @@ try {
         routeValidation: validation,
         importedLayerId: importedLayer.id,
         evidenceFileId: uploaded.fileId,
-        closeApprovalId: createdApproval.id,
+        closedWorkOrderId: closedOrder.id,
         auditLogCount: finalAuditLogs.length,
         sessionPersistedAfterRestart: true,
         databaseDirectory: dataDirectory,

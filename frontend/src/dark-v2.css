@@ -43,6 +43,22 @@
 
 * {
   border-radius: 0 !important;
+  scrollbar-color: #24506b #071421;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #071421;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #24506b;
+  border: 2px solid #071421;
 }
 
 html {
@@ -238,6 +254,18 @@ small {
   background: #081421;
   border: 1px solid var(--line-strong);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.4);
+}
+
+.user-trigger.user-name-only {
+  min-height: 42px;
+  padding: 0 14px;
+}
+
+.user-full-name {
+  color: var(--text);
+  font-size: var(--fs-control);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .dropdown-item {
@@ -527,6 +555,38 @@ textarea::placeholder {
   box-shadow: none;
 }
 
+.review-event-row:hover,
+.review-event-row:focus-visible,
+.review-event-row.active {
+  color: var(--text);
+  border-color: var(--cyan-400);
+  background: rgba(17, 52, 74, 0.68);
+  outline: none;
+}
+
+.notification-item.unread {
+  border-left-color: var(--cyan-400);
+  background: rgba(17, 52, 74, 0.58);
+}
+
+.evidence-file-media {
+  background: rgba(3, 10, 18, 0.86);
+}
+
+.evidence-empty,
+.risk-evidence-panel,
+.approval-evidence-panel {
+  color: var(--text-soft);
+  border-color: var(--line-strong);
+  background: rgba(4, 13, 23, 0.82);
+}
+
+.evidence-file-generic {
+  color: var(--cyan-400);
+  border: 1px solid var(--line-strong);
+  background: rgba(17, 52, 74, 0.72);
+}
+
 .roi-select-grid,
 .roi-draw-field {
   background: rgba(5, 14, 24, 0.82);
@@ -682,6 +742,154 @@ textarea::placeholder {
 .leader-wide-map .map-card {
   height: 440px;
   min-height: 440px;
+}
+
+.role-process-strip,
+.report-ai-pipeline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: rgba(7, 19, 31, 0.82);
+  color: var(--text-soft);
+}
+
+.role-process-strip span,
+.report-ai-pipeline span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+}
+
+.role-process-strip span b,
+.report-ai-pipeline span b {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: #031019;
+  background: var(--cyan-400);
+  font-size: 12px;
+}
+
+.role-process-strip i,
+.report-ai-pipeline i {
+  flex: 1;
+  min-width: 20px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.role-workbench-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
+}
+
+.role-entry-list {
+  display: grid;
+  gap: 9px;
+}
+
+.role-entry-row {
+  width: 100%;
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) minmax(150px, auto) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  color: var(--text);
+  border: 1px solid var(--line);
+  background: rgba(5, 15, 26, 0.8);
+  text-align: left;
+}
+
+button.role-entry-row {
+  cursor: pointer;
+}
+
+button.role-entry-row:hover,
+button.role-entry-row:focus-visible {
+  border-color: var(--cyan-400);
+  background: rgba(17, 52, 74, 0.55);
+  outline: none;
+}
+
+.role-entry-index {
+  width: 4px;
+  height: 46px;
+  background: var(--cyan-400);
+}
+
+.role-entry-row.green .role-entry-index {
+  background: var(--green);
+}
+
+.role-entry-row.orange .role-entry-index {
+  background: var(--orange);
+}
+
+.role-entry-row.red .role-entry-index {
+  background: var(--danger);
+}
+
+.role-entry-copy {
+  min-width: 0;
+}
+
+.role-entry-copy strong,
+.role-entry-copy small {
+  display: block;
+}
+
+.role-entry-copy strong {
+  color: var(--text);
+  font-size: var(--fs-control);
+}
+
+.role-entry-copy small {
+  margin-top: 4px;
+  color: var(--text-soft);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+.role-entry-row em {
+  color: var(--muted);
+  font-size: var(--fs-body);
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.role-entry-row > b {
+  color: var(--cyan-400);
+  font-size: var(--fs-body);
+  white-space: nowrap;
+}
+
+.role-rule-list {
+  display: grid;
+  gap: 9px;
+}
+
+.role-rule-list > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: rgba(5, 15, 26, 0.76);
+}
+
+.role-rule-list b {
+  color: var(--cyan-400);
+}
+
+.role-rule-list span {
+  color: var(--text-soft);
 }
 
 .leader-command-deck {
@@ -2327,6 +2535,7 @@ textarea::placeholder {
   .priority-strip,
   .dashboard-grid,
   .dashboard-grid.equal,
+  .role-workbench-grid,
   .app-shell .dashboard-grid.ops-dashboard-grid,
   .approval-grid,
   .leader-chart-grid,
@@ -2343,6 +2552,33 @@ textarea::placeholder {
 
   .priority-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .role-process-strip,
+  .report-ai-pipeline {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .role-process-strip i,
+  .report-ai-pipeline i {
+    width: 1px;
+    min-width: 0;
+    height: 12px;
+    margin-left: 11px;
+  }
+
+  .role-entry-row {
+    grid-template-columns: 6px minmax(0, 1fr);
+  }
+
+  .role-entry-row > :not(.role-entry-index) {
+    grid-column: 2;
+  }
+
+  .role-entry-row select,
+  .role-entry-row button {
+    justify-self: start;
   }
 
   .leader-cc-side {

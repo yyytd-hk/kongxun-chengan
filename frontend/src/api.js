@@ -372,6 +372,24 @@ export const api = {
     );
   },
 
+  async getCitizenReports() {
+    return request("/api/citizen/reports");
+  },
+
+  async dispatchCitizenReport(reportId, payload) {
+    return request(`/api/citizen/reports/${encodeURIComponent(reportId)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ action: "assignDispatch", ...payload }),
+    });
+  },
+
+  async closeWorkOrder(workOrderId) {
+    return request(`${API_ENDPOINTS.workOrders}/${encodeURIComponent(workOrderId)}/close`, {
+      method: "POST",
+      body: "{}",
+    });
+  },
+
   async importMapLayer(payload, file = null) {
     if (file) {
       const form = new FormData();

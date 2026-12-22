@@ -125,6 +125,8 @@ function navigate(pageId) {
 
 function getRoleForPage(pageId) {
   if (pageId?.startsWith("leader-")) return "leader";
+  if (pageId?.startsWith("intake-")) return "intake";
+  if (pageId?.startsWith("dispatch-")) return "dispatch";
   if (pageId?.startsWith("ops-")) {
     if (pageId === "ops-events" && session?.user?.role === "pilot") return "pilot";
     return session?.user?.role === "dispatch" ? "dispatch" : "intake";
@@ -696,9 +698,8 @@ function renderAppShell(pageId) {
               通知
             </button>
             <div class="user-menu">
-              <button class="user-trigger" type="button" data-action="toggle-user-menu">
-                <span class="avatar">${escapeHtml(session.user.name.slice(0, 1))}</span>
-                <span class="user-copy"><strong>${escapeHtml(session.user.name)}</strong><span>${escapeHtml(session.user.department)}</span></span>
+              <button class="user-trigger user-name-only" type="button" data-action="toggle-user-menu">
+                <strong class="user-full-name">${escapeHtml(session.user.name)}</strong>
               </button>
               <div class="user-dropdown hidden" id="user-dropdown">
                 ${role === "leader" ? '<button class="dropdown-item" data-action="open-audit-logs">审计日志</button>' : ""}
@@ -1129,7 +1130,7 @@ async function openTaskDetailModal(taskId) {
   );
 }
 
-function openWorkOrderCreateModal() {
+function openWorkOrderCreateModal(initialEventId = "") {
   openModal(
     `
       <div class="modal-head">
@@ -1144,7 +1145,7 @@ function openWorkOrderCreateModal() {
                 <option value="">不关联已有事件</option>
                 ${EVENTS.map(
                   (item) =>
-                    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.id)} · ${escapeHtml(item.title)}</option>`,
+                    `<option value="${escapeHtml(item.id)}" ${item.id === initialEventId ? "selected" : ""}>${escapeHtml(item.id)} · ${escapeHtml(item.title)}</option>`,
                 ).join("")}
               </select>
             </label>
@@ -2058,8 +2059,9 @@ async function openEventModal(eventId) {
       </div>
       <div class="modal-foot">
         <button class="ghost-btn" type="button" data-modal-close>关闭</button>
-        <button class="danger-btn" type="button" data-action="reject-event" data-id="${escapeHtml(eventId)}">驳回误报</button>
-        <button class="primary-btn" type="button" data-action="confirm-event" data-id="${escapeHtml(eventId)}">确认并派单</button>
+        <button class="danger-btn" type="button" data-action="reject-event" data-id="${escapeHtml(eventId)}">不合格 · 驳回</button>
+        <button class="ghost-btn" type="button" data-action="doubt-event" data-id="${escapeHtml(eventId)}">存疑 · 退飞手复检</button>
+        <button class="primary-btn" type="button" data-action="confirm-event" data-id="${escapeHtml(eventId)}">可信 · 转派遣</button>
       </div>
     `,
     { width: "820px", modalClass: "event-review-modal" },
@@ -2159,7 +2161,14 @@ async function reviewEvent(id, decision) {
   try {
     await api.reviewEvent(id, decision);
     document.querySelector("#modal-root").innerHTML = "";
-    toast(decision === "confirm" ? "事件已确认，可生成整改工单" : "事件已驳回并归档为误报", "success");
+    toast(
+      decision === "confirm"
+        ? "报告判定可信，已转交派遣部门"
+        : decision === "doubt"
+          ? "报告判定存疑，已退回飞手再次复检"
+          : "报告判定不合格，已驳回归档",
+      "success",
+    );
     render();
   } catch (error) {
     toast(error.message, "error");
@@ -2668,18 +2677,30 @@ function bindGlobalActions() {
       return;
     }
 
+    if (action === "doubt-event") {
+      reviewEvent(actionButton.dataset.id, "doubt");
+      return;
+    }
+
     if (action === "manual-review") {
       toast("已转入人工现场核查，并保留原事件链", "info");
       return;
     }
 
     if (action === "dispatch-workorder") {
-      openWorkOrderCreateModal();
+      openWorkOrderCreateModal(actionButton.dataset.eventId || "");
       return;
     }
 
     if (action === "view-workorder") {
       await openWorkOrderDetailModal(actionButton.dataset.id);
+      return;
+    }
+
+    if (action === "dispatch-close") {
+      await api.closeWorkOrder(actionButton.dataset.id);
+      toast("结果已由派遣部门正式结项并归档", "success");
+      await render();
       return;
     }
 
@@ -2744,9 +2765,9 @@ function bindGlobalActions() {
         workOrderId,
         decision: "PASS",
         method: "PHOTO",
-        comment: "现场照片与连续视频初验合理，提交 S0 管理确认",
+        comment: "受理部门核对整改与复检结果后判定合格，转派遣部门结项。",
       });
-      toast("整改证据验收通过；S0 工单已提交总监督部门最终确认", "success");
+      toast("受理判定合格，结果已转入派遣部门结项处理", "success");
       await render();
       return;
     }

@@ -1,5 +1,4 @@
-import { api, request } from "./api.js";
-import { DEPARTMENT_OPTIONS, PRIORITY_META } from "./data.js";
+import { request } from "./api.js";
 import { escapeHtml as h } from "./ui.js";
 import { CITIZEN_CATEGORIES, REPORT_STATUS } from "./citizen-shared.js";
 
@@ -164,7 +163,7 @@ function renderHistory(report) {
 
 function mountReview(root, report, notify, reload) {
   const actions = {
-    accept: "合格：受理并立案", doubt: "存疑：退回飞手复检",
+    accept: "可信：转交派遣部门", doubt: "存疑：退回飞手复检",
     supplement: "材料不足：退回补充", reject: "不合格：驳回",
     duplicate: "重复上报：驳回",
   };
@@ -175,39 +174,12 @@ function mountReview(root, report, notify, reload) {
   root.innerHTML = `
     ${allowed.length ? `<form data-review class="citizen-form">
       <label>处理操作<select name="action">${options(Object.fromEntries(allowed.map((id) => [id, actions[id]])))}</select></label>
-      <label data-assign-department hidden>责任部门
-        <select name="department">
-          <option value="">请选择责任部门</option>
-          ${DEPARTMENT_OPTIONS.slice(3).map((value) =>
-            `<option value="${h(value)}" ${report.assignedDepartment === value ? "selected" : ""}>${h(value)}</option>`,
-          ).join("")}
-        </select>
-      </label>
       <label>群众可见反馈<textarea name="message" maxlength="1000" rows="3"></textarea></label>
       ${errorLine}<button class="primary-btn" type="submit">提交处理结果</button>
     </form>` : ""}
-    ${report.assignedDepartment ? `<p class="citizen-muted">已分配责任部门：<strong>${h(report.assignedDepartment)}</strong></p>` : ""}
-    ${report.workOrderId ? `<p class="citizen-muted">已分派至整改工单 ${h(report.workOrderId)}，验收通过后自动同步公开结果。</p>` : ""}
-    ${report.status === "processing" && !report.workOrderId ? `
-      <details><summary>合格立案后：转入派遣与整改责任部门</summary>
-        <h4>连接派遣结果</h4>
-        <p class="citizen-muted">受理合格后选择五类整改责任部门创建整改工单，或关联一张尚未关闭的既有工单。</p>
-        <form data-link class="citizen-form">
-          <label>关联现有工单<select name="workOrderId" required><option value="">加载工单中…</option></select></label>
-          ${errorLine}<button type="submit" class="secondary-btn">关联工单</button>
-        </form>
-        <form data-create-order class="citizen-form">
-          <label>新工单名称<input name="title" required maxlength="120" value="${h(report.category + "整改")}"></label>
-          <label>责任部门<select name="department">
-            <option value="">请选择责任部门</option>
-            ${DEPARTMENT_OPTIONS.slice(3).map((value) =>
-              `<option value="${h(value)}" ${report.assignedDepartment === value ? "selected" : ""}>${h(value)}</option>`,
-            ).join("")}
-          </select></label>
-          <label>优先级<select name="priority">${options(Object.fromEntries(Object.entries(PRIORITY_META).map(([id, value]) => [id, id + " · " + value.label])))}</select></label>
-          ${errorLine}<button type="submit" class="secondary-btn">合格立案并转派遣责任部门</button>
-        </form>
-      </details>` : ""}
+    ${report.status === "processing" && !report.workOrderId ? `<div class="page-note"><strong>已转交派遣部门：</strong>该群众报告经受理审核判定可信，后续由派遣部门按问题类型分派给对应整改部门。受理部门不再重复派单。</div>` : ""}
+    ${report.assignedDepartment ? `<p class="citizen-muted">派遣部门已分派责任部门：<strong>${h(report.assignedDepartment)}</strong></p>` : ""}
+    ${report.workOrderId ? `<p class="citizen-muted">已形成整改工单 ${h(report.workOrderId)}，结项结果将由派遣部门归档。</p>` : ""}
     <form data-note class="citizen-form">
       <label>受理内部备注<textarea name="internalNote" maxlength="1000" rows="3">${h(report.internalNote)}</textarea></label>
       ${errorLine}<button class="secondary-btn" type="submit">保存内部备注</button>
@@ -217,35 +189,12 @@ function mountReview(root, report, notify, reload) {
   if (review) {
     review.elements.message.required = false;
     review.elements.message.placeholder = "可留空，系统将保存默认感谢反馈";
-    const assignment = review.querySelector("[data-assign-department]");
-    const syncDepartmentField = () => {
-      const accepting = review.elements.action.value === "accept";
-      assignment.hidden = !accepting;
-      review.elements.department.required = accepting;
-    };
-    review.elements.action.addEventListener("change", syncDepartmentField);
-    syncDepartmentField();
     onSubmit(review, async (data) => { await send(Object.fromEntries(data)); await reload(); });
   }
   onSubmit(root.querySelector("[data-note]"), async (data) => {
     await send({ action: "note", internalNote: data.get("internalNote") });
     notify("内部备注已保存", "success");
   });
-  const link = root.querySelector("[data-link]");
-  if (link) {
-    const select = link.elements.workOrderId;
-    api.getWorkOrders().then((orders) => {
-      select.innerHTML = '<option value="">选择未关闭的工单</option>' +
-        orders.filter((order) => order.column !== "closed").map((order) =>
-          `<option value="${h(order.id)}">${h(order.title)} · ${h(order.department || "责任部门待确认")} · ${h(order.id)}</option>`
-        ).join("");
-    }).catch((error) => { select.replaceChildren(new Option("工单加载失败", "")); showError(link, error.message); });
-    onSubmit(link, async (data) => { await send({ action: "link", workOrderId: data.get("workOrderId") }); await reload(); });
-    onSubmit(root.querySelector("[data-create-order]"), async (data) => {
-      await send({ action: "createWorkOrder", ...Object.fromEntries(data) });
-      await reload();
-    });
-  }
 }
 
 function renderReportDetail(root, report, operator, context, onBack, reload) {

@@ -210,9 +210,24 @@ const transitions = {
   duplicate: { from: ["pending", "processing"], status: "duplicate" },
 };
 
-function reviewReport(report, body) {
+function reviewReport(report, body, user = null) {
   const timestamp = now();
   const action = body.action;
+  const roleKey = user?.roleKey || user?.role || null;
+  const intakeActions = new Set([
+    "accept",
+    "doubt",
+    "supplement",
+    "reject",
+    "duplicate",
+  ]);
+  const dispatchActions = new Set(["link", "createWorkOrder", "assignDispatch"]);
+  if (roleKey && intakeActions.has(action) && roleKey !== "intake") {
+    throw new CitizenError(403, "该审理动作只能由受理部门执行");
+  }
+  if (roleKey && dispatchActions.has(action) && roleKey !== "dispatch") {
+    throw new CitizenError(403, "该分派动作只能由派遣部门执行");
+  }
   if (action === "note") {
     db.prepare("UPDATE citizen_reports SET internal_note = ? WHERE id = ?")
       .run(text(body.internalNote, "内部备注", 1000, false), report.id);
@@ -253,8 +268,8 @@ function reviewReport(report, body) {
     });
     return;
   }
-  if (action === "link" || action === "createWorkOrder") {
-    if (report.status !== "processing" || report.work_order_id) throw new CitizenError(409, "须先受理，且每条上报只能关联一张工单");
+  if (action === "link" || action === "createWorkOrder" || action === "assignDispatch") {
+    if (report.status !== "processing" || report.work_order_id) throw new CitizenError(409, "须先由受理部门判定可信，且每条上报只能分派一次");
     let orderId;
     if (action === "link") {
       orderId = text(body.workOrderId, "工单编号", 120);
@@ -268,16 +283,17 @@ function reviewReport(report, body) {
       body.department = order.department;
     } else {
       const department = body.department || report.assigned_department;
-      if (!DEPARTMENT_OPTIONS.slice(3).includes(department) || !Object.hasOwn(PRIORITY_META, body.priority)) {
+      const priority = body.priority || "S2";
+      if (!DEPARTMENT_OPTIONS.slice(3).includes(department) || !Object.hasOwn(PRIORITY_META, priority)) {
         throw new CitizenError(400, "请选择有效的责任部门和优先级");
       }
-      const title = text(body.title, "工单名称", 120);
+      const title = text(body.title || `${report.category}整改`, "工单名称", 120);
       orderId = nextWorkOrderId(db);
       db.prepare(`
         INSERT INTO work_orders (id, title, priority, department, owner, status, board_column,
           deadline, deadline_at, deadline_tone, note, data_scope, created_at, updated_at)
         VALUES (?, ?, ?, ?, '待分配', '待接单', 'todo', '待排期', NULL, 'safe', ?, 'formal', ?, ?)
-      `).run(orderId, title, body.priority, department, `${report.location}：${report.description}`, timestamp, timestamp);
+      `).run(orderId, title, priority, department, `${report.location}：${report.description}`, timestamp, timestamp);
       db.prepare(`
         INSERT INTO notifications (id, audience_role, audience_department, type, title, message, resource_type, resource_id, created_at)
         VALUES (?, 'field', ?, 'work_order_created', '收到新的整改工单', ?, 'work_order', ?, ?)
@@ -301,10 +317,7 @@ function reviewReport(report, body) {
   const message = text(body.message, "公开反馈", 1000, false) || DEFAULT_PUBLIC_FEEDBACK;
   let assignedDepartment = report.assigned_department || null;
   if (action === "accept") {
-    assignedDepartment = text(body.department, "责任部门", 80);
-    if (!DEPARTMENT_OPTIONS.slice(3).includes(assignedDepartment)) {
-      throw new CitizenError(400, "请选择有效的责任部门");
-    }
+    assignedDepartment = assignedDepartment || null;
   }
   db.prepare(`
     UPDATE citizen_reports SET status = ?, assigned_department = ?, updated_at = ? WHERE id = ?
@@ -381,8 +394,8 @@ export async function handleCitizenApi({ request, response, url, method, user, s
   const path = url.pathname;
   if (!path.startsWith("/api/citizen/")) return false;
   if (!user) throw new CitizenError(401, "请先登录");
-  if (user.role === "intake") {
-    user = { ...user, role: "operations", roleKey: "intake" };
+  if (user.role === "intake" || user.role === "dispatch") {
+    user = { ...user, role: "operations", roleKey: user.role };
   }
   const operator = user.role === "operations";
   if (!operator && user.role !== "citizen") throw new CitizenError(403, "当前身份没有访问权限");
@@ -433,7 +446,7 @@ export async function handleCitizenApi({ request, response, url, method, user, s
       only("operations");
       const body = await readJsonBody(request);
       return reply(transaction(() => {
-        reviewReport(getReport(id, user), body);
+        reviewReport(getReport(id, user), body, user);
         return detail(getReport(id, user), true);
       }));
     }
