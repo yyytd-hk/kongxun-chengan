@@ -5,6 +5,25 @@ param(
 $ErrorActionPreference = "Stop"
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$startupErrorLog = Join-Path $projectRoot "startup-error.log"
+
+trap {
+  $message = $_.Exception.Message
+  Write-Host ""
+  Write-Host "[ERROR] $message" -ForegroundColor Red
+  try {
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $entry = "[$timestamp] $message"
+    if ($_.InvocationInfo -and $_.InvocationInfo.PositionMessage) {
+      $entry = "$entry`r`n$($_.InvocationInfo.PositionMessage.Trim())"
+    }
+    Add-Content -LiteralPath $startupErrorLog -Value $entry -Encoding UTF8
+    Write-Host "[INFO] Error details were written to: $startupErrorLog" -ForegroundColor Yellow
+  } catch {
+  }
+  exit 1
+}
+
 $allowedRoot = Split-Path -Parent $projectRoot
 $normalizedAllowedRoot = [System.IO.Path]::GetFullPath($allowedRoot).TrimEnd("\") + "\"
 $normalizedProjectRoot = [System.IO.Path]::GetFullPath($projectRoot).TrimEnd("\") + "\"
@@ -113,32 +132,55 @@ function Open-KxzaBrowser {
 }
 
 function Stop-StaleProjectServer {
-  $connection = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 4173 -State Listen -ErrorAction SilentlyContinue |
+  $connection = Get-NetTCPConnection -LocalPort 4173 -State Listen -ErrorAction SilentlyContinue |
     Select-Object -First 1
   if (-not $connection) {
     return
   }
 
-  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)"
-  if ($process.ExecutablePath -eq $nodeExe -and $process.CommandLine -match "server\.mjs") {
-    Write-Host "[INFO] Stopping stale KXZA server process $($process.ProcessId)..."
-    Stop-Process -Id $process.ProcessId -Force
-    Start-Sleep -Milliseconds 500
-    return
+  $ownerPid = [int]$connection.OwningProcess
+  $processName = ""
+  $commandLine = ""
+  try {
+    $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction Stop
+    if ($processInfo) {
+      $processName = [string]$processInfo.Name
+      $commandLine = [string]$processInfo.CommandLine
+    }
+  } catch {
+    $fallbackProcess = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+    if ($fallbackProcess) {
+      $processName = $fallbackProcess.ProcessName
+    }
   }
 
-  throw "Port 4173 is occupied by another program (PID $($process.ProcessId))."
+  if ($processName -match "^node(\.exe)?$" -and $commandLine -match "server\.mjs") {
+    Write-Host "[INFO] Stopping old KXZA server process $ownerPid (a previous version may be running)..."
+    Stop-Process -Id $ownerPid -Force -ErrorAction Stop
+    for ($wait = 0; $wait -lt 30; $wait++) {
+      Start-Sleep -Milliseconds 150
+      $stillListening = Get-NetTCPConnection -LocalPort 4173 -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+      if (-not $stillListening) {
+        return
+      }
+    }
+    throw "Port 4173 is still in use after stopping the old KXZA server (PID $ownerPid)."
+  }
+
+  $ownerLabel = if ($processName) { "$processName, PID $ownerPid" } else { "PID $ownerPid" }
+  throw "Port 4173 is occupied by another program ($ownerLabel). Close it and try again."
 }
 
 Write-Host ""
-Write-Host "Kongxun Chengan V2 one-click launcher"
+Write-Host "Kongxun Chengan V3 one-click launcher"
 Write-Host "Project: $projectRoot"
 Write-Host "Node:    $nodeExe"
 Write-Host "Data:    $dataDirectory"
 Write-Host "Cache:   $cacheDirectory"
 Write-Host ""
 
-Write-Host "[INFO] Restarting the project backend to load the latest code..."
+Write-Host "[INFO] Checking port 4173 and restarting the project backend..."
 Stop-StaleProjectServer | Out-Null
 
 $serverProcess = Start-Process `

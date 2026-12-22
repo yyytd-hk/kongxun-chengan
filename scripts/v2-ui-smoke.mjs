@@ -194,7 +194,7 @@ async function inspectWorkspace(role, expectedNav) {
   assert.equal(state.overflow, false, `${role} 页面出现横向溢出`);
   assert.equal(state.userNameOnly, true, `${role} 右上角仍显示姓氏头像或职位信息`);
   assert.ok(state.bodySize >= 14, `${role} 正文字号小于 14px`);
-  assert.ok(state.maxRadius <= 0.5, `${role} 仍存在圆角组件`);
+  assert.ok(state.maxRadius >= 7 && state.maxRadius <= 20, `${role} 圆角层级超出霁蓝主题范围：${state.maxRadius}`);
   for (const label of expectedNav) {
     assert.ok(state.nav.some((item) => item.includes(label)), `${role} 缺少导航：${label}`);
   }
@@ -229,7 +229,7 @@ async function auditPageBackgrounds(role, page, expectedLabel = "") {
       const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
       if (!match) return null;
       const [, r, g, b, alpha = "1"] = match;
-      if (Number(r) < 225 || Number(g) < 225 || Number(b) < 225 || Number(alpha) < 0.65) return null;
+      if (Number(r) + Number(g) + Number(b) >= 160 || Number(alpha) < 0.65) return null;
       return {
         tag: element.tagName,
         className: String(element.className || "").slice(0, 120),
@@ -254,7 +254,7 @@ async function auditPageBackgrounds(role, page, expectedLabel = "") {
   assert.equal(
     state.whiteFill.length,
     0,
-    `${role}/${page} 仍存在白色填充：${JSON.stringify(state.whiteFill.slice(0, 12))}`,
+    `${role}/${page} 仍存在深色残留：${JSON.stringify(state.whiteFill.slice(0, 12))}`,
   );
 }
 
@@ -268,13 +268,13 @@ async function auditOpenModal(triggerSelector, label, slug = "dialog") {
     const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
     if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
     const [, r, g, b, alpha = "1"] = match;
-    return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+    return Number(r) + Number(g) + Number(b) < 160 && Number(alpha) >= 0.65;
   }).map((element) => ({
     tag: element.tagName,
     className: String(element.className || ""),
     text: element.innerText?.slice(0, 40) || ""
   }))`);
-  assert.equal(whiteFill.length, 0, `${label}存在白色填充：${JSON.stringify(whiteFill.slice(0, 12))}`);
+  assert.equal(whiteFill.length, 0, `${label}存在深色残留：${JSON.stringify(whiteFill.slice(0, 12))}`);
   await screenshot(`modal-${slug}.png`);
   await evaluate(`document.querySelector(".modal [data-modal-close]")?.click()`);
   await waitForExpression(`!document.querySelector(".modal")`);
@@ -327,11 +327,11 @@ try {
       const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
       if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
       const [, r, g, b, alpha = "1"] = match;
-      return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+      return Number(r) + Number(g) + Number(b) < 160 && Number(alpha) >= 0.65;
     }).map((element) => ({ tag: element.tagName, className: String(element.className || ""), text: element.innerText?.slice(0, 40) || "" }));
     return {
       iconCount: icons.length,
-      allCircular: icons.every((item) => getComputedStyle(item).borderRadius === "50%"),
+      allRounded: icons.every((item) => parseFloat(getComputedStyle(item).borderRadius) >= 8),
       allHaveSvg: icons.every((item) => Boolean(item.querySelector("svg"))),
       iconText: icons.map((item) => item.innerText.trim()).join(""),
       hasSmallEntryLink: Boolean(document.querySelector(".entry-channel-link")),
@@ -341,12 +341,12 @@ try {
     };
   })()`);
   assert.equal(loginAudit.iconCount, 5);
-  assert.equal(loginAudit.allCircular, true);
+  assert.equal(loginAudit.allRounded, true, "登录身份图标未使用圆角描边容器");
   assert.equal(loginAudit.allHaveSvg, true);
   assert.equal(loginAudit.iconText, "");
   assert.equal(loginAudit.hasSmallEntryLink, false);
   assert.equal(loginAudit.loginHasCityImage, false, "登录页仍包含城市底图");
-  assert.equal(loginAudit.whiteFill.length, 0, `登录页存在白色填充：${JSON.stringify(loginAudit.whiteFill.slice(0, 10))}`);
+  assert.equal(loginAudit.whiteFill.length, 0, `登录页存在深色残留：${JSON.stringify(loginAudit.whiteFill.slice(0, 10))}`);
   await screenshot("v2-login.png");
 
   await evaluate(`document.querySelector('[data-auth-mode="register"]').click()`);
@@ -369,8 +369,8 @@ try {
   assert.equal(registerAudit.hasRegistrationCode, false);
   assert.equal(registerAudit.pageTextHasRegistrationCode, false);
   assert.equal(registerAudit.roleLabel, "整改部门");
-  assert.match(registerAudit.selectColor, /rgb\(255,\s*255,\s*255\)/);
-  assert.equal(registerAudit.selectBackground, "rgb(7, 20, 33)");
+  assert.match(registerAudit.selectColor, /rgb\((140,\s*153,\s*178|16,\s*31,\s*70)\)/);
+  assert.ok(["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"].includes(registerAudit.selectBackground), "注册下拉框背景未使用瓷白输入壳");
   assert.match(registerAudit.submitLabel, /提.*交.*账.*号.*申.*请/);
   await screenshot("v2-register-rectifier.png");
   await evaluate(`(() => {
@@ -414,7 +414,7 @@ try {
           rightPanels: document.querySelectorAll(".leader-cc-side.right .cc-panel").length,
           chartCards: document.querySelectorAll(".leader-chart-card").length,
           s2Background: getComputedStyle(document.querySelector(".priority-cell.s2")).backgroundColor,
-          bodyUsesUserCityImage: getComputedStyle(document.body).backgroundImage.includes("city-night.png")
+          bodyUsesUserCityImage: getComputedStyle(document.body).backgroundImage.includes("city-blueprint.jpg")
         };
       })()`);
       assert.equal(leaderTop.secondBlockIsDeck, true);
@@ -468,7 +468,7 @@ try {
           const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
           if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
           const [, r, g, b, alpha = "1"] = match;
-          return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+          return Number(r) + Number(g) + Number(b) < 160 && Number(alpha) >= 0.65;
         }).map((element) => ({ tag: element.tagName, className: String(element.className || ""), text: element.innerText?.slice(0, 40) || "" }));
         return {
           title: modal.querySelector(".modal-head h3")?.innerText || "",
@@ -478,7 +478,7 @@ try {
       })()`);
       assert.equal(emergencyAudit.title, "下达紧急任务");
       assert.equal(emergencyAudit.hasRoiPicker, false);
-      assert.equal(emergencyAudit.whiteFill.length, 0, `紧急任务弹窗存在白色填充：${JSON.stringify(emergencyAudit.whiteFill.slice(0, 10))}`);
+      assert.equal(emergencyAudit.whiteFill.length, 0, `紧急任务弹窗存在深色残留：${JSON.stringify(emergencyAudit.whiteFill.slice(0, 10))}`);
       await screenshot("v2-emergency-modal.png");
       await evaluate(`document.querySelector(".emergency-task-modal [data-modal-close]").click()`);
     }
@@ -561,7 +561,7 @@ try {
       const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
       if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
       const [, r, g, b, alpha = "1"] = match;
-      return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+      return Number(r) + Number(g) + Number(b) < 160 && Number(alpha) >= 0.65;
     }).map((element) => ({ tag: element.tagName, className: String(element.className || "") }))
   })`);
   assert.match(citizenState.shell, /role-citizen/);
@@ -570,7 +570,7 @@ try {
   assert.equal(citizenState.overflow, false);
   assert.equal(citizenState.heading, "我要上报");
   assert.ok(citizenState.bodySize >= 14);
-  assert.equal(citizenState.whiteFill.length, 0, `群众上报页存在白色填充：${JSON.stringify(citizenState.whiteFill)}`);
+  assert.equal(citizenState.whiteFill.length, 0, `群众上报页存在深色残留：${JSON.stringify(citizenState.whiteFill)}`);
   await screenshot("v2-citizen-report.png");
   await evaluate(`location.hash = "citizen-reports"`);
   await waitForExpression(`location.hash === "#citizen-reports" && Boolean(document.querySelector("#citizen-feature"))`);
@@ -585,9 +585,9 @@ try {
     const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
     if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
     const [, r, g, b, alpha = "1"] = match;
-    return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+    return Number(r) + Number(g) + Number(b) < 160 && Number(alpha) >= 0.65;
   }).map((element) => ({ tag: element.tagName, className: String(element.className || "") }))`);
-  assert.equal(citizenListWhite.length, 0, `我的上报页存在白色填充：${JSON.stringify(citizenListWhite)}`);
+  assert.equal(citizenListWhite.length, 0, `我的上报页存在深色残留：${JSON.stringify(citizenListWhite)}`);
   await command("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,

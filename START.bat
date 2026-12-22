@@ -1,6 +1,12 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if errorlevel 1 (
+  echo.
+  echo Could not enter the project directory: %~dp0
+  pause
+  exit /b 1
+)
 
 set "NPM_CONFIG_CACHE=%~dp0.cache\npm"
 set "TEMP=%~dp0.cache\temp"
@@ -14,7 +20,8 @@ set "KXZA_EXIT_CODE=%ERRORLEVEL%"
 
 if not "%KXZA_EXIT_CODE%"=="0" (
   echo.
-  echo Startup failed. Review the error above.
+  echo Startup failed ^(exit code %KXZA_EXIT_CODE%^).
+  echo Review the error above; details are also saved in startup-error.log.
   pause
 )
 
