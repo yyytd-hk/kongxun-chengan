@@ -201,11 +201,16 @@ async function inspectWorkspace(role, expectedNav) {
   return state;
 }
 
-async function auditPageBackgrounds(role, page) {
+async function auditPageBackgrounds(role, page, expectedLabel = "") {
   await evaluate(`location.hash = ${JSON.stringify(page)}`);
   await waitForExpression(
     `location.hash === ${JSON.stringify(`#${page}`)} && Boolean(document.querySelector(".content"))`,
   );
+  if (expectedLabel) {
+    await waitForExpression(
+      `(document.querySelector(".page-head h1")?.innerText.trim() || document.querySelector("#citizen-feature h2")?.innerText.trim()) === ${JSON.stringify(expectedLabel)}`,
+    );
+  }
   if (page === "intake-recheck-review") {
     await waitForExpression(
       `Boolean(document.querySelector("#verification-detail .card")) || (Boolean(document.querySelector("#verification-detail .empty-state")) && !document.querySelector("#verification-detail").innerText.includes("正在加载"))`,
@@ -239,6 +244,12 @@ async function auditPageBackgrounds(role, page) {
       title: document.title
     };
   })()`);
+  if (expectedLabel) {
+    const heading = await evaluate(
+      `document.querySelector(".page-head h1")?.innerText.trim() || document.querySelector("#citizen-feature h2")?.innerText.trim() || ""`,
+    );
+    assert.equal(heading, expectedLabel, `${role}/${page} 顶部导航名称与页面标题不一致`);
+  }
   assert.equal(state.overflow, false, `${role}/${page} 存在横向溢出`);
   assert.equal(
     state.whiteFill.length,
@@ -377,11 +388,11 @@ try {
   await waitForExpression(`document.querySelector(".form-info")?.innerText.includes("等待总监督部门审核")`);
 
   const roleChecks = [
-    { role: "leader", username: "manager01", password: "Manager01", home: "leader-dashboard", nav: ["全域态势", "紧急任务"], routes: ["leader-dashboard", "leader-risks", "leader-approvals", "leader-applications", "leader-emergency"] },
-    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理总工作台", "群众报告", "飞机拍摄报告", "复检结果审理", "已转派遣"], routes: ["ops-dashboard", "ops-citizen-reports", "intake-pilot-reports", "intake-recheck-review", "intake-forwarded"] },
-    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["派遣总工作台", "待派遣任务", "定期巡检", "结项处理"], routes: ["ops-dashboard", "dispatch-queue", "dispatch-periodic", "dispatch-closure"] },
-    { role: "pilot", username: "pilot01", password: "Pilot01", home: "field-tasks", nav: ["任务中心", "航线设计", "地图与禁飞区"], routes: ["field-tasks", "field-route", "ops-events", "field-flight", "field-records"] },
-    { role: "rectifier", username: "rectifier01", password: "Rectify01", home: "field-tasks", nav: ["待整改", "整改反馈", "处置记录"], routes: ["field-tasks", "field-rectify", "field-rectification-records"] },
+    { role: "leader", username: "manager01", password: "Manager01", home: "leader-dashboard", nav: ["全域态势", "重点督办", "重大审批", "账号审核", "紧急任务"], routes: ["leader-dashboard", "leader-risks", "leader-approvals", "leader-applications", "leader-emergency"], labels: { "leader-dashboard": "全域态势", "leader-risks": "重点督办", "leader-approvals": "重大审批", "leader-applications": "账号审核", "leader-emergency": "紧急任务" } },
+    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理总工作台", "群众报告", "飞机拍摄报告", "复检结果审理", "已转派遣"], routes: ["ops-dashboard", "ops-citizen-reports", "intake-pilot-reports", "intake-recheck-review", "intake-forwarded"], labels: { "ops-dashboard": "受理总工作台", "ops-citizen-reports": "群众报告", "intake-pilot-reports": "飞机拍摄报告", "intake-recheck-review": "复检结果审理", "intake-forwarded": "已转派遣" } },
+    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["派遣总工作台", "待派遣任务", "定期巡检", "结项处理"], routes: ["ops-dashboard", "dispatch-queue", "dispatch-periodic", "dispatch-closure"], labels: { "ops-dashboard": "派遣总工作台", "dispatch-queue": "待派遣任务", "dispatch-periodic": "定期巡检", "dispatch-closure": "结项处理" } },
+    { role: "pilot", username: "pilot01", password: "Pilot01", home: "field-tasks", nav: ["任务中心", "地图更新", "飞行作业", "回传记录"], routes: ["field-tasks", "ops-events", "field-route", "field-flight", "field-records"], labels: { "field-tasks": "任务中心", "ops-events": "地图更新", "field-route": "航线设计", "field-flight": "设备与飞行", "field-records": "回传记录" }, children: ["航线设计", "设备与飞行"] },
+    { role: "rectifier", username: "rectifier01", password: "Rectify01", home: "field-tasks", nav: ["待整改", "整改反馈", "处置记录"], routes: ["field-tasks", "field-rectify", "field-rectification-records"], labels: { "field-tasks": "待整改", "field-rectify": "整改反馈", "field-rectification-records": "处置记录" } },
   ];
 
   const results = {};
@@ -414,8 +425,16 @@ try {
       assert.notEqual(leaderTop.s2Background, "rgb(237, 245, 255)");
       assert.equal(leaderTop.bodyUsesUserCityImage, true);
     }
+    if (item.role === "pilot") {
+      const pilotNav = await evaluate(`({
+        top: [...document.querySelectorAll(".side-nav > .nav-link, .side-nav > .nav-item > .nav-link")].map((node) => node.querySelectorAll("span")[1]?.innerText.trim() || ""),
+        children: [...document.querySelectorAll(".side-nav .nav-dropdown-item")].map((node) => node.textContent.replace(/\\s+/g, " ").trim())
+      })`);
+      assert.deepEqual(pilotNav.top, ["任务中心", "地图更新", "飞行作业", "回传记录"]);
+      assert.deepEqual(pilotNav.children, item.children);
+    }
     for (const page of item.routes) {
-      await auditPageBackgrounds(item.role, page);
+      await auditPageBackgrounds(item.role, page, item.labels?.[page] || "");
     }
     if (item.role === "leader") {
       await evaluate(`location.hash = "leader-risks"`);
@@ -533,6 +552,7 @@ try {
     hasVideoInput: Boolean(document.querySelector('input[accept*="video/mp4"]')),
     categoryOptions: document.querySelector('select[name="category"]')?.options.length || 0,
     nav: [...document.querySelectorAll(".nav-link")].map((item) => item.innerText.trim()),
+    heading: document.querySelector("#citizen-feature h2")?.innerText.trim() || "",
     bodySize: parseFloat(getComputedStyle(document.body).fontSize),
     overflow: document.documentElement.scrollWidth > innerWidth + 1,
     whiteFill: [...document.querySelectorAll("body *")].filter((element) => {
@@ -548,12 +568,17 @@ try {
   assert.equal(citizenState.hasVideoInput, true);
   assert.equal(citizenState.categoryOptions, 6);
   assert.equal(citizenState.overflow, false);
+  assert.equal(citizenState.heading, "我要上报");
   assert.ok(citizenState.bodySize >= 14);
   assert.equal(citizenState.whiteFill.length, 0, `群众上报页存在白色填充：${JSON.stringify(citizenState.whiteFill)}`);
   await screenshot("v2-citizen-report.png");
   await evaluate(`location.hash = "citizen-reports"`);
   await waitForExpression(`location.hash === "#citizen-reports" && Boolean(document.querySelector("#citizen-feature"))`);
   await sleep(260);
+  assert.equal(
+    await evaluate(`document.querySelector("#citizen-feature h2")?.innerText.trim() || ""`),
+    "我的上报",
+  );
   const citizenListWhite = await evaluate(`[...document.querySelectorAll("#citizen-feature *")].filter((element) => {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);

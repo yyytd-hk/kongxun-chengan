@@ -239,7 +239,7 @@ function fieldTasks(fieldPosition = "pilot") {
   const isRectifier = fieldPosition === "rectifier";
   return `
     ${pageHead(
-      isRectifier ? "待整改任务" : "飞手任务中心",
+      isRectifier ? "待整改" : "任务中心",
       isRectifier
         ? "只显示当前所属责任部门的整改工单；完成现场整改后通过 App 相机提交证据。"
         : "接收派遣部门的常规巡检、顺带复检与临时任务；完成任务后回传影像，由受理部门审理。",
@@ -360,7 +360,7 @@ function fieldRoute(task, taskRois) {
   prepareTaskRoute(task, taskRois);
   return `
     ${pageHead(
-      "航线设计工作台",
+      "航线设计",
       "飞手依据受理任务区域与禁飞区约束，自主规划合规、安全的航线、观察点、拍照动作和架次。",
       slaText(task.deadline, task.deadlineTone, task.deadlineAt),
     )}
@@ -477,7 +477,7 @@ function resolveTaskRois(task) {
 function fieldFlight() {
   return `
     ${pageHead(
-      "飞行执行",
+      "设备与飞行",
       "显示飞前检查、实时遥测、当前航点和异常中止入口。",
       `<span class="status-pill status-orange">待起飞</span>
        <button class="primary-btn" data-action="start-flight">开始执行</button>`,
@@ -517,7 +517,7 @@ function fieldFlight() {
 function fieldRecords() {
   return `
     ${pageHead(
-      "采集记录",
+      "回传记录",
       "保留计划航线、实际轨迹、航线版本、拍摄点与数据完整性。",
       `<button class="secondary-btn" data-action="export-flight-record">导出记录</button>`,
     )}
@@ -554,7 +554,7 @@ function fieldRecords() {
 function fieldRectificationRecords() {
   return `
     ${pageHead(
-      "部门处置记录",
+      "处置记录",
       "查看本部门工单的提交、验收和关闭结果。",
       "",
     )}

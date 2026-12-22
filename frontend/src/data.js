@@ -99,9 +99,11 @@ export const ROLE_META = {
     home: "field-tasks",
     nav: [
       { id: "field-tasks", label: "任务中心", icon: "任" },
-      { id: "field-route", label: "航线设计", icon: "线" },
-      { id: "ops-events", label: "地图与禁飞区", icon: "图" },
-      { id: "field-flight", label: "设备与飞行", icon: "飞" },
+      { id: "ops-events", label: "地图更新", icon: "图" },
+      { id: "pilot-flight-group", label: "飞行作业", icon: "飞", children: [
+        { id: "field-route", label: "航线设计" },
+        { id: "field-flight", label: "设备与飞行" },
+      ] },
       { id: "field-records", label: "回传记录", icon: "录" },
     ],
   },

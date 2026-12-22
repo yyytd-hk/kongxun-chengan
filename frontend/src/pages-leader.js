@@ -268,7 +268,7 @@ function leaderChartsMarkup() {
 function leaderDashboard() {
   return `
     ${pageHead(
-      "全域综合指挥",
+      "全域态势",
       "统览区域市政运行、巡检、群众上报、整改与复检闭环；遇到危急情况可直接向受理部门下达紧急任务。",
       `<button class="secondary-btn" data-action="export-report">导出日报</button>
        <button class="primary-btn" data-action="create-task">下达紧急任务</button>`,
@@ -417,7 +417,7 @@ function leaderEmergency() {
     .slice(0, 12);
   return `
     ${pageHead(
-      "紧急任务下达",
+      "紧急任务",
       "紧急任务以 S0 直达受理部门置顶审理，并推动优先派遣、整改和复检闭环。",
       `<button class="primary-btn" data-action="create-task">新建紧急任务</button>`,
     )}
@@ -453,7 +453,7 @@ function leaderEmergency() {
 function leaderApplications() {
   return `
     ${pageHead(
-      "工作人员账号审核",
+      "账号审核",
       "工作人员注册采用申请审核制。申请人提交账号、身份、部门和申请说明后，必须由总监督部门审核通过才能登录。",
       `<span class="status-pill status-blue" id="staff-application-count">正在读取</span>`,
     )}

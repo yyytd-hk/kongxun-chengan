@@ -487,8 +487,8 @@ function opsTasks() {
 function opsEvents() {
   return `
     ${pageHead(
-      "巡检地图与图层",
-      "查看事件点位、风险等级和巡检区域，并导入、预览、发布辅助地图图层。",
+      "地图更新",
+      "维护业务底图、禁飞区、限飞区和区域变化信息，导入、预览并发布最新地图图层。",
       `<div class="segmented"><button class="segment active">未闭环</button><button class="segment">今日</button><button class="segment">全部</button></div>`,
     )}
     <div class="event-layout">
@@ -734,7 +734,7 @@ function intakeForwarded() {
   const forwardedTasks = TASKS.filter((task) => /受理|紧急|可信/.test(task.source) || !["待受理", "待分配"].includes(task.status));
   return `
     ${pageHead(
-      "已转派遣记录",
+      "已转派遣",
       "这里只展示已经由受理部门判定可信并交给派遣部门的任务，受理部门不再在此重复派单或结项。",
       `<span class="status-pill status-green">已转派遣 ${forwardedEvents.length + forwardedTasks.length} 项</span>`,
     )}
@@ -845,7 +845,7 @@ function dispatchPeriodic() {
   const periodicTasks = TASKS.filter((task) => /周期|每日|每周|巡检/.test(`${task.type}${task.source}${task.title}`));
   return `
     ${pageHead(
-      "定期巡检任务",
+      "定期巡检",
       "派遣部门设置巡检周期、任务区域和拍摄要求，并对接飞手执行。飞手回传影像后仍由受理部门审核。",
       `<button class="primary-btn" data-action="create-task">设置定期巡检</button>`,
     )}

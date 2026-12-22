@@ -236,7 +236,7 @@ async function mountReports(root, operator, context) {
   async function list() {
     const version = ++sequence;
     root.innerHTML = `
-      <header class="citizen-heading"><h2>${operator ? "群众上报" : "我的上报"}</h2><p data-queue class="citizen-muted"></p></header>
+      <header class="citizen-heading"><h2>${operator ? "群众报告" : "我的上报"}</h2><p data-queue class="citizen-muted"></p></header>
       <div class="citizen-actions">
         <label>处理状态 <select data-status><option value="">全部状态</option>${options(REPORT_STATUS)}</select></label>
         <button type="button" class="secondary-btn" data-reload>刷新</button>
