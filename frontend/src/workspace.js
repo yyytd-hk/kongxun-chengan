@@ -24,7 +24,7 @@ export function workOrderHandoff(order) {
   const stage = order.status || "待确认";
   const assignee = [order.department, order.owner].filter(Boolean).join(" · ") || "责任部门 · 待分配";
   if (order.column === "closed" || stage === "已关闭") return { stage, owner: "已完成流转", action: "查看处置记录与验收结论", next: "已归档" };
-  if (stage === "待管理确认") return { stage, owner: "大领导 · 复核 S0 结果", action: "审核并确认结项或退回", next: "受理部门与派遣部门归档处理结果" };
+  if (stage === "待管理确认") return { stage, owner: "总监督部门 · 复核 S0 结果", action: "审核并确认结项或退回", next: "受理部门与派遣部门归档处理结果" };
   if (stage === "待无人机复检") return { stage, owner: "派遣部门 · 协调飞手复检", action: "安排复检顺带进入常规巡检", next: "飞手回传复检影像 → 受理部门审理" };
   if (stage === "现场复核中") return { stage, owner: "派遣部门", action: "协调飞手复检或现场核实", next: "复检合格后结项；不合格继续整改" };
   if (order.column === "review") return { stage, owner: "受理部门 · 整改结果回流", action: "核验整改视频并同步派遣任务链", next: "派遣部门判断是否安排顺带复检或结项" };

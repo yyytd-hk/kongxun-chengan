@@ -26,7 +26,7 @@ export const PRIORITY_META = {
 };
 
 export const DEPARTMENT_OPTIONS = [
-  "城市运行管理中心",
+  "总监督部门",
   "市政巡检运营组",
   "现场执行组",
   "城管部门",
@@ -41,7 +41,7 @@ export const ROLE_META = {
   leader: {
     key: "leader",
     short: "领",
-    label: "大领导",
+    label: "总监督部门",
     title: "综合指挥",
     description: "全域态势、重点督办与紧急任务",
     username: "manager01",
@@ -51,6 +51,7 @@ export const ROLE_META = {
       { id: "leader-dashboard", label: "全域态势", icon: "览" },
       { id: "leader-risks", label: "重点督办", icon: "督" },
       { id: "leader-approvals", label: "重大审批", icon: "审" },
+      { id: "leader-applications", label: "账号审核", icon: "核" },
       { id: "leader-emergency", label: "紧急任务", icon: "急" },
     ],
   },
@@ -110,7 +111,7 @@ export const ROLE_META = {
   rectifier: {
     key: "rectifier",
     short: "改",
-    label: "执行整改部门",
+    label: "整改部门",
     title: "现场整改",
     description: "本领域整改、视频回传与复检配合",
     username: "rectifier01",
@@ -169,7 +170,7 @@ export const DEMO_USERS = {
     password: ROLE_META.leader.defaultPassword,
     role: "leader",
     name: "林主任",
-    department: "城市运行管理中心",
+    department: "总监督部门",
   },
   intake: {
     username: ROLE_META.intake.username,
@@ -384,7 +385,7 @@ export const APPROVALS = [
     id: "APR-20261207-03",
     title: "S0 事件验收关闭确认",
     priority: "S0",
-    desc: "东南角井盖移位已提交现场整改证据，申请由大领导确认关闭。",
+    desc: "东南角井盖移位已提交现场整改证据，申请由总监督部门确认关闭。",
     requester: "受理部门 · 周运营",
     time: "09:54 发起",
     type: "高风险关闭",

@@ -1,5 +1,6 @@
 import {
   APPROVALS,
+  EVENTS,
   LEADER_STATS,
   PERFORMANCE,
   RISKS,
@@ -7,6 +8,7 @@ import {
 } from "./data.js";
 import {
   escapeHtml,
+  mapCanvas,
   pageHead,
   priorityBadge,
   priorityStrip,
@@ -14,6 +16,91 @@ import {
   statCards,
   statusPill,
 } from "./ui.js";
+import { api } from "./api.js";
+
+function leaderChartsMarkup() {
+  const trendA = "10,142 94,124 178,132 262,96 346,108 430,72 514,84 598,48";
+  const trendB = "10,166 94,156 178,150 262,138 346,144 430,120 514,112 598,96";
+  return `
+    <section class="leader-chart-grid" aria-label="全域态势多样化统计">
+      <article class="card leader-chart-card">
+        <div class="card-head">
+          <div class="card-title">任务闭环构成</div>
+          <span class="card-extra">实时结构</span>
+        </div>
+        <div class="card-body leader-chart-body">
+          <svg class="leader-donut" viewBox="0 0 160 160" aria-label="任务闭环构成环形图">
+            <circle cx="80" cy="80" r="54" class="donut-track"></circle>
+            <circle cx="80" cy="80" r="54" class="donut-segment donut-a" stroke-dasharray="152 188"></circle>
+            <circle cx="80" cy="80" r="54" class="donut-segment donut-b" stroke-dasharray="94 246" stroke-dashoffset="-152"></circle>
+            <circle cx="80" cy="80" r="54" class="donut-segment donut-c" stroke-dasharray="58 282" stroke-dashoffset="-246"></circle>
+            <text x="80" y="76" text-anchor="middle" class="donut-value">92%</text>
+            <text x="80" y="98" text-anchor="middle" class="donut-label">综合闭环</text>
+          </svg>
+          <div class="leader-chart-legend">
+            <span><i class="legend-dot cyan"></i>已结项 45</span>
+            <span><i class="legend-dot green"></i>复检确认 28</span>
+            <span><i class="legend-dot orange"></i>整改中 17</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card leader-chart-card leader-trend-card">
+        <div class="card-head">
+          <div class="card-title">七日受理与结项趋势</div>
+          <span class="card-extra">近 7 日</span>
+        </div>
+        <div class="card-body leader-chart-body leader-chart-wide">
+          <svg class="leader-line-chart" viewBox="0 0 608 196" preserveAspectRatio="none" aria-label="七日受理与结项趋势折线图">
+            <g class="chart-grid-lines">
+              <path d="M10 32H598M10 72H598M10 112H598M10 152H598"/>
+            </g>
+            <polyline points="${trendA}" class="trend-line trend-a"></polyline>
+            <polyline points="${trendB}" class="trend-line trend-b"></polyline>
+            <g class="trend-points trend-a-points">
+              <circle cx="10" cy="142" r="4"></circle><circle cx="94" cy="124" r="4"></circle>
+              <circle cx="178" cy="132" r="4"></circle><circle cx="262" cy="96" r="4"></circle>
+              <circle cx="346" cy="108" r="4"></circle><circle cx="430" cy="72" r="4"></circle>
+              <circle cx="514" cy="84" r="4"></circle><circle cx="598" cy="48" r="4"></circle>
+            </g>
+            <g class="trend-points trend-b-points">
+              <circle cx="10" cy="166" r="4"></circle><circle cx="94" cy="156" r="4"></circle>
+              <circle cx="178" cy="150" r="4"></circle><circle cx="262" cy="138" r="4"></circle>
+              <circle cx="346" cy="144" r="4"></circle><circle cx="430" cy="120" r="4"></circle>
+              <circle cx="514" cy="112" r="4"></circle><circle cx="598" cy="96" r="4"></circle>
+            </g>
+          </svg>
+          <div class="leader-chart-legend trend-legend">
+            <span><i class="legend-dot cyan"></i>受理任务</span>
+            <span><i class="legend-dot green"></i>完成结项</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card leader-chart-card">
+        <div class="card-head">
+          <div class="card-title">重点领域健康度</div>
+          <span class="card-extra">综合指数</span>
+        </div>
+        <div class="card-body leader-domain-list">
+          ${[
+            ["排水防涝", 91, "cyan"],
+            ["市政设施", 84, "green"],
+            ["市容环卫", 78, "orange"],
+            ["交通设施", 72, "cyan"],
+            ["城管秩序", 88, "green"],
+          ].map(([name, score, tone]) => `
+            <div class="domain-row">
+              <span>${name}</span>
+              <div class="domain-track"><i class="${tone}" style="width:${score}%"></i></div>
+              <strong>${score}</strong>
+            </div>
+          `).join("")}
+        </div>
+      </article>
+    </section>
+  `;
+}
 
 function leaderDashboard() {
   return `
@@ -23,6 +110,12 @@ function leaderDashboard() {
       `<button class="secondary-btn" data-action="export-report">导出日报</button>
        <button class="primary-btn" data-action="create-task">下达紧急任务</button>`,
     )}
+    <section class="leader-wide-map" aria-label="全域态势主地图">
+      ${mapCanvas({
+        title: "全域态势 · 城市治理一张图 / 巡检、任务、整改、复检叠加",
+        events: EVENTS,
+      })}
+    </section>
     ${statCards(LEADER_STATS)}
     ${priorityStrip([
       { code: "S0", count: 2, note: "立即响应 · 其中 1 项剩 42 分钟" },
@@ -30,8 +123,9 @@ function leaderDashboard() {
       { code: "S2", count: 7, note: "24 小时内安排 · 3 项整改中" },
       { code: "S3", count: 12, note: "按计划安排 · 无紧急时限" },
     ])}
+    ${leaderChartsMarkup()}
     <div class="page-note" style="margin-bottom:14px">
-      <strong>指挥边界：</strong>大领导负责全局态势、重点督办和紧急任务下达；普通任务仍由受理部门审理、派遣部门调度，飞手与整改部门分别执行。
+      <strong>指挥边界：</strong>总监督部门负责全局态势、重点督办和紧急任务下达；普通任务仍由受理部门审理、派遣部门调度，飞手与整改部门分别执行。
     </div>
     <div class="dashboard-grid">
       <section class="card">
@@ -170,7 +264,7 @@ function leaderEmergency() {
       `<button class="primary-btn" data-action="create-task">新建紧急任务</button>`,
     )}
     <div class="page-note" style="margin-bottom:14px">
-      <strong>下达路径：</strong>大领导填写任务标题、位置、门类和处置要求 → 受理部门优先审理 → 派遣部门快速调度 → 整改部门处置 → 飞手复检 → 结项。
+      <strong>下达路径：</strong>总监督部门填写任务标题、位置、门类和处置要求 → 受理部门优先审理 → 派遣部门快速调度 → 整改部门处置 → 飞手复检 → 结项。
     </div>
     <section class="card">
       <div class="card-head">
@@ -193,6 +287,28 @@ function leaderEmergency() {
             </article>
           `).join("") : '<div class="empty-state">暂无紧急任务记录</div>'}
         </div>
+      </div>
+    </section>
+  `;
+}
+
+function leaderApplications() {
+  return `
+    ${pageHead(
+      "工作人员账号审核",
+      "工作人员注册采用申请审核制。申请人提交账号、身份、部门和申请说明后，必须由总监督部门审核通过才能登录。",
+      `<span class="status-pill status-blue" id="staff-application-count">正在读取</span>`,
+    )}
+    <div class="page-note" style="margin-bottom:14px">
+      <strong>安全机制：</strong>密码在申请阶段即使用随机盐哈希保存；审核通过前账号保持停用状态，不能建立登录会话。驳回后账号仍不可登录。
+    </div>
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title">待审核申请</div>
+        <span class="card-extra">总监督部门复核身份与责任部门</span>
+      </div>
+      <div class="card-body" id="staff-application-list">
+        <div class="empty-state">正在加载工作人员账号申请…</div>
       </div>
     </section>
   `;
@@ -264,7 +380,7 @@ function leaderApprovals() {
     <section class="card" style="margin-bottom:16px">
       <div class="card-body">
         <div class="page-note">
-          <strong>审批边界：</strong>大领导确认“是否执行、由谁负责、何时闭环”；航线由飞手设计，系统进行禁飞区、建筑、电量等约束校验。
+          <strong>审批边界：</strong>总监督部门确认“是否执行、由谁负责、何时闭环”；航线由飞手设计，系统进行禁飞区、建筑、电量等约束校验。
         </div>
       </div>
     </section>
@@ -293,9 +409,75 @@ const pages = {
   "leader-dashboard": leaderDashboard,
   "leader-risks": leaderRisks,
   "leader-approvals": leaderApprovals,
+  "leader-applications": leaderApplications,
   "leader-emergency": leaderEmergency,
 };
 
 export function renderLeaderPage(pageId) {
   return (pages[pageId] || leaderDashboard)();
+}
+
+export function mountLeaderPage(pageId, { notify } = {}) {
+  if (pageId !== "leader-applications") return;
+  const list = document.querySelector("#staff-application-list");
+  const count = document.querySelector("#staff-application-count");
+  if (!list) return;
+
+  const escape = escapeHtml;
+  const load = async () => {
+    try {
+      const applications = await api.getStaffApplications("pending");
+      if (count) count.textContent = `待审核 ${applications.length} 项`;
+      if (!applications.length) {
+        list.innerHTML = '<div class="empty-state">当前没有待审核的工作人员账号申请。</div>';
+        return;
+      }
+      list.innerHTML = `
+        <div class="staff-application-list">
+          ${applications.map((item) => `
+            <article class="staff-application-card">
+              <div class="staff-application-main">
+                <div class="event-side-top">
+                  <span class="status-pill status-blue">${escape(item.roleLabel)}</span>
+                  <span class="micro-tag">${escape(item.username)}</span>
+                </div>
+                <h3>${escape(item.name)}</h3>
+                <dl>
+                  <div><dt>申请身份</dt><dd>${escape(item.roleLabel)}</dd></div>
+                  <div><dt>所属部门</dt><dd>${escape(item.department)}</dd></div>
+                  <div><dt>申请时间</dt><dd>${escape(new Date(item.createdAt).toLocaleString("zh-CN", { hour12: false }))}</dd></div>
+                  <div><dt>申请说明</dt><dd>${escape(item.applyNote || "未填写")}</dd></div>
+                </dl>
+              </div>
+              <div class="staff-application-actions">
+                <button class="secondary-btn" type="button" data-staff-application-action="reject" data-id="${escape(item.id)}">驳回申请</button>
+                <button class="primary-btn" type="button" data-staff-application-action="approve" data-id="${escape(item.id)}">通过并启用账号</button>
+              </div>
+            </article>
+          `).join("")}
+        </div>
+      `;
+      list.querySelectorAll("[data-staff-application-action]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const action = button.dataset.staffApplicationAction;
+          const comment = action === "reject"
+            ? window.prompt("请输入驳回原因（选填）") || ""
+            : "";
+          button.disabled = true;
+          try {
+            await api.reviewStaffApplication(button.dataset.id, action, comment);
+            notify?.(action === "approve" ? "账号申请已通过并启用" : "账号申请已驳回", "success");
+            await load();
+          } catch (error) {
+            notify?.(error.message, "error");
+            button.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      list.innerHTML = `<div class="empty-state">${escape(error.message)}</div>`;
+      notify?.(error.message, "error");
+    }
+  };
+  void load();
 }

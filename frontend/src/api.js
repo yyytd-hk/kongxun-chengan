@@ -140,9 +140,9 @@ export const api = {
     password,
     role,
     fieldPosition,
+    applyNote,
     captchaId,
     captchaCode,
-    registrationCode,
   }) {
     return request(API_ENDPOINTS.register, {
       method: "POST",
@@ -153,9 +153,9 @@ export const api = {
         password,
         role,
         fieldPosition,
+        applyNote,
         captchaId,
         captchaCode,
-        registrationCode,
       }),
     });
   },
@@ -200,6 +200,20 @@ export const api = {
 
   async getPerformance() {
     return request(API_ENDPOINTS.leaderPerformance);
+  },
+
+  async getStaffApplications(status = "pending") {
+    return request(`/api/leader/staff-applications?status=${encodeURIComponent(status)}`);
+  },
+
+  async reviewStaffApplication(applicationId, action, comment = "") {
+    return request(
+      `/api/leader/staff-applications/${encodeURIComponent(applicationId)}/${action}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ comment }),
+      },
+    );
   },
 
   async getOperationsDashboard() {

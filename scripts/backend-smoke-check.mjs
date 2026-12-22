@@ -21,7 +21,6 @@ function startServer() {
       KXZA_PORT: String(port),
       KXZA_DATA_DIR: dataDirectory,
       KXZA_SEED_DEMO: "true",
-      KXZA_STAFF_REGISTRATION_CODE: "BackendSmokeStaff01",
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -132,7 +131,7 @@ async function registerAccount({
   name,
   department,
   fieldPosition = null,
-  registrationCode = role === "citizen" ? undefined : "BackendSmokeStaff01",
+  applyNote = "自动化测试账号申请",
 }) {
   cookie = "";
   const captcha = await request("/api/auth/captcha", { cache: "no-store" });
@@ -146,7 +145,7 @@ async function registerAccount({
       department,
       role,
       fieldPosition,
-      registrationCode,
+      applyNote,
       captchaId: captcha.captchaId,
       captchaCode,
     }),
@@ -174,10 +173,16 @@ async function checkCitizenFlow() {
   const rejectStatus = (promise, status, pattern) =>
     assert.rejects(promise, (error) => error.status === status && (!pattern || pattern.test(error.message)));
 
-  await rejectStatus(registerAccount({
-    role: "intake", username: "uninvitedops", password: "Citizen01",
-    name: "未获授权的注册", registrationCode: "",
-  }), 403, /注册码/);
+  const pendingStaff = await registerAccount({
+    role: "intake",
+    username: "pendingops",
+    password: "Citizen01",
+    name: "待审核受理员",
+  });
+  assert.equal(pendingStaff.pendingApproval, true);
+  assert.equal(pendingStaff.user.status, "pending");
+  assert.equal(cookie, "");
+  await rejectStatus(login("intake", "pendingops", "Citizen01"), 403, /审核/);
   const registeredCitizen = await registerAccount({
     role: "citizen",
     username: "citizenqa01",
@@ -338,9 +343,10 @@ try {
     department: "城管部门",
   });
   assert.equal(registeredLeader.user.role, "leader");
-  assert.equal(registeredLeader.user.department, "城市运行管理中心");
+  assert.equal(registeredLeader.user.department, "总监督部门");
   assert.equal(registeredLeader.user.fieldPosition, null);
-  await logout();
+  assert.equal(registeredLeader.pendingApproval, true);
+  assert.equal(cookie, "");
 
   const registeredOperator = await registerAccount({
     role: "intake",
@@ -350,13 +356,14 @@ try {
     department: "城管部门",
   });
   assert.equal(registeredOperator.user.department, "受理部门");
-  await logout();
+  assert.equal(registeredOperator.pendingApproval, true);
+  assert.equal(cookie, "");
 
   let invalidRectifierCode = "";
   try {
     await registerAccount({
       role: "rectifier",
-      username: "rectifierqa01",
+      username: "rectqa01",
       password: "Rectify99",
       name: "错误部门整改",
       department: "现场执行组",
@@ -366,6 +373,18 @@ try {
   }
   assert.equal(invalidRectifierCode, "INVALID_RECTIFIER_DEPARTMENT");
 
+  await login("leader", "manager01", "Manager01");
+  const pendingApplications = await request("/api/leader/staff-applications?status=pending");
+  assert.ok(pendingApplications.some((item) => item.username === "operatorqa01"));
+  const operatorApplication = pendingApplications.find((item) => item.username === "operatorqa01");
+  await request(`/api/leader/staff-applications/${operatorApplication.id}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ comment: "自动化测试审核通过" }),
+  });
+  await logout();
+  await login("intake", "operatorqa01", "Operator99");
+  assert.equal((await request("/api/auth/me")).role, "intake");
+  await logout();
   await login("leader", "manager01", "Manager01");
   const leaderDashboard = await request("/api/leader/dashboard");
   assert.ok(leaderDashboard.stats.length === 4);

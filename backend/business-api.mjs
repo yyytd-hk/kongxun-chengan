@@ -21,11 +21,11 @@ export class BusinessApiError extends Error {
 }
 
 const ROLE_LABELS = {
-  leader: "大领导",
+  leader: "总监督部门",
   intake: "受理部门",
   dispatch: "派遣部门",
   pilot: "飞手",
-  rectifier: "执行整改部门",
+  rectifier: "整改部门",
   citizen: "群众",
   operations: "运营兼容角色",
   field: "现场兼容角色",
@@ -1141,7 +1141,7 @@ function handleTaskRoutes({ method, url, request, response, success, readJsonBod
           String(body.type || (isLeaderEmergency ? "紧急任务" : "人工任务")),
           isLeaderEmergency ? "S0" : requirePriority(body.priority),
           isLeaderEmergency
-            ? "大领导紧急下达"
+            ? "总监督部门紧急下达"
             : String(body.source || "受理部门流转"),
           requireText(body.region, "任务区域", { max: 100 }),
           Number(body.rois ?? body.roiIds?.length ?? 0),
@@ -1163,7 +1163,7 @@ function handleTaskRoutes({ method, url, request, response, success, readJsonBod
           createNotification({
             audienceRole: "operations",
             type: "leader_emergency",
-            title: "收到大领导紧急任务",
+            title: "收到总监督部门紧急任务",
             message: `紧急任务 ${id} 已下达，请在受理队列优先审理。`,
             resourceType: "task",
             resourceId: id,
@@ -1646,7 +1646,7 @@ function handleWorkOrderRoutes({
           `S0 事件验收关闭确认 [${workOrderId}]：${workOrder.title}`,
           workOrder.priority,
           `[${workOrderId}] ${
-            body.comment || "受理部门已完成现场证据初验，提交大领导确认。"
+            body.comment || "受理部门已完成现场证据初验，提交总监督部门确认。"
           }`,
           `${user.name} · 受理部门`,
           now,
@@ -1692,7 +1692,7 @@ function handleWorkOrderRoutes({
           audienceRole: "leader",
           type: "management_confirmation",
           title: "S0 整改验收待确认",
-          message: `工单 ${workOrderId} 已完成业务初验，等待大领导确认关闭。`,
+          message: `工单 ${workOrderId} 已完成业务初验，等待总监督部门确认关闭。`,
           resourceType: "approval",
           resourceId: approval?.id || null,
         });
@@ -1750,7 +1750,7 @@ function handleWorkOrderRoutes({
       if (workOrder.priority === "S0" && currentUser.user.role !== "leader") {
         throw new BusinessApiError(
           403,
-          "S0 工单必须由大领导确认关闭",
+          "S0 工单必须由总监督部门确认关闭",
           "MANAGEMENT_CONFIRMATION_REQUIRED",
         );
       }
@@ -1834,7 +1834,7 @@ function handleLeaderRoutes({ method, url, request, response, success, readJsonB
       performance,
       hardwareIntegration: "pending",
       mapIntegration: "pending",
-      aiIntegration: "training",
+      aiIntegration: "adapter-ready",
     });
     return true;
   }
@@ -1930,7 +1930,7 @@ function handleLeaderRoutes({ method, url, request, response, success, readJsonB
         audienceRole: "operations",
         type: `approval_${status}`,
         title: status === "approved" ? "重大事项已批准" : "重大事项被退回",
-        message: `${approval.title}：${body.comment || "大领导已完成处理"}`,
+        message: `${approval.title}：${body.comment || "总监督部门已完成处理"}`,
         resourceType: "approval",
         resourceId: approvalId,
       });
@@ -1941,6 +1941,106 @@ function handleLeaderRoutes({ method, url, request, response, success, readJsonB
         if (db.isTransaction) db.exec("ROLLBACK");
         throw error;
       }
+    });
+  }
+
+  if (method === "GET" && url.pathname === "/api/leader/staff-applications") {
+    requireRoles(currentUser, ["leader"]);
+    const status = url.searchParams.get("status") || "pending";
+    const rows = db.prepare(`
+      SELECT
+        a.id, a.user_id, a.status, a.apply_note, a.reviewed_by,
+        a.reviewed_at, a.review_comment, a.created_at, a.updated_at,
+        u.username, u.name, u.department, u.role, u.status AS user_status
+      FROM staff_applications a
+      JOIN users u ON u.id = a.user_id
+      WHERE (? = 'all' OR a.status = ?)
+      ORDER BY a.created_at DESC
+    `).all(status, status);
+    success(response, rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      username: row.username,
+      name: row.name,
+      department: row.department,
+      role: row.role,
+      roleLabel: ROLE_LABELS[row.role] || row.role,
+      userStatus: row.user_status,
+      status: row.status,
+      applyNote: row.apply_note,
+      reviewedBy: row.reviewed_by,
+      reviewedAt: row.reviewed_at,
+      reviewComment: row.review_comment,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })));
+    return true;
+  }
+
+  const staffApplicationMatch = url.pathname.match(
+    /^\/api\/leader\/staff-applications\/([^/]+)\/(approve|reject)$/,
+  );
+  if (staffApplicationMatch && method === "POST") {
+    return readJsonBody(request).then((body) => {
+      const user = requireRoles(currentUser, ["leader"]);
+      const [, applicationId, action] = staffApplicationMatch;
+      const application = db
+        .prepare("SELECT * FROM staff_applications WHERE id = ?")
+        .get(applicationId);
+      if (!application) {
+        throw new BusinessApiError(404, "账号申请不存在", "STAFF_APPLICATION_NOT_FOUND");
+      }
+      if (application.status !== "pending") {
+        throw new BusinessApiError(409, "该账号申请已经处理", "STAFF_APPLICATION_ALREADY_REVIEWED");
+      }
+      const applicant = db.prepare("SELECT * FROM users WHERE id = ?").get(application.user_id);
+      if (!applicant) {
+        throw new BusinessApiError(404, "申请账号不存在", "STAFF_APPLICANT_NOT_FOUND");
+      }
+      const approved = action === "approve";
+      const reviewStatus = approved ? "approved" : "rejected";
+      const userStatus = approved ? "active" : "rejected";
+      const now = nowIso();
+      const comment = String(body.comment || "").trim().slice(0, 500);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.prepare(`
+          UPDATE users SET status = ?, updated_at = ? WHERE id = ?
+        `).run(userStatus, now, applicant.id);
+        db.prepare(`
+          UPDATE staff_applications
+          SET status = ?, reviewed_by = ?, reviewed_at = ?, review_comment = ?, updated_at = ?
+          WHERE id = ?
+        `).run(reviewStatus, user.id, now, comment, now, applicationId);
+        writeAudit(request, currentUser, `staff_application.${action}`, "staff_application", applicationId, {
+          applicantId: applicant.id,
+          username: applicant.username,
+          role: applicant.role,
+          roleLabel: ROLE_LABELS[applicant.role] || applicant.role,
+          comment,
+        });
+        createNotification({
+          audienceUserId: applicant.id,
+          type: "staff_application_reviewed",
+          title: approved ? "工作人员账号申请已通过" : "工作人员账号申请未通过",
+          message: approved
+            ? "总监督部门已通过你的账号申请，现在可以登录内部工作台。"
+            : `总监督部门未通过账号申请${comment ? `：${comment}` : "。"}`,
+          resourceType: "staff_application",
+          resourceId: applicationId,
+        });
+        db.exec("COMMIT");
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+      success(response, {
+        id: applicationId,
+        status: reviewStatus,
+        userStatus,
+        reviewedAt: now,
+      });
+      return true;
     });
   }
 

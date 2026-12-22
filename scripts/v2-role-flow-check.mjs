@@ -116,7 +116,7 @@ try {
   assert.equal(emergency.priority, "S0");
   assert.equal(emergency.status, "待受理");
   assert.equal(emergency.owner, "受理部门");
-  assert.equal(emergency.source, "大领导紧急下达");
+  assert.equal(emergency.source, "总监督部门紧急下达");
 
   await login("citizen", "citizen01", "Citizen01");
   const submit = new FormData();

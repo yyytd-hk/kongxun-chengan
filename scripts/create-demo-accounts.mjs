@@ -9,7 +9,7 @@ const demoAccounts = [
     username: "manager01",
     password: "Manager01",
     name: "林主任",
-    department: "城市运行管理中心",
+    department: "总监督部门",
     role: "leader",
     fieldPosition: null,
   },

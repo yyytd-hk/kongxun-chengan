@@ -59,7 +59,7 @@ class HttpError extends Error {
 }
 
 const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{6,}$/;
-const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{3,23}$/;
+const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{5,11}$/;
 const REGISTER_ROLES = new Set([
   "leader",
   "intake",
@@ -68,10 +68,9 @@ const REGISTER_ROLES = new Set([
   "rectifier",
   "citizen",
 ]);
-const staffRegistrationCode = process.env.KXZA_STAFF_REGISTRATION_CODE || "";
 const seedDemoAccounts = process.env.KXZA_SEED_DEMO !== "false";
 const FIXED_DEPARTMENTS = {
-  leader: "城市运行管理中心",
+  leader: "总监督部门",
   intake: "受理部门",
   dispatch: "派遣部门",
   pilot: "现场执行组",
@@ -171,13 +170,14 @@ function publicUser(user) {
     fieldPosition: user.fieldPosition || null,
     fieldPositionLabel: fieldPositionLabel(user.fieldPosition),
     roleLabel: {
-      leader: "大领导",
+      leader: "总监督部门",
       intake: "受理部门",
       dispatch: "派遣部门",
       pilot: "飞手",
-      rectifier: "执行整改部门",
+      rectifier: "整改部门",
       citizen: "群众",
     }[user.role],
+    status: user.status || "active",
     createdAt: user.createdAt,
   };
 }
@@ -246,7 +246,7 @@ async function migrateOrSeedUsers() {
       username: "manager01",
       password: "Manager01",
       name: "林主任",
-      department: "城市运行管理中心",
+      department: "总监督部门",
       role: "leader",
       fieldPosition: null,
     },
@@ -317,6 +317,10 @@ async function migrateOrSeedUsers() {
       now,
     );
   }
+  db.prepare(`
+    UPDATE users SET department = ?, updated_at = ?
+    WHERE role = 'leader' AND department <> ?
+  `).run(FIXED_DEPARTMENTS.leader, now, FIXED_DEPARTMENTS.leader);
 }
 
 await migrateOrSeedUsers();
@@ -432,18 +436,18 @@ function randomCaptchaCode(length = 4) {
 }
 
 function captchaSvg(code) {
-  const colors = ["#0f4f96", "#1769e0", "#1476af", "#256b89"];
+  const colors = ["#5ce3ff", "#edf7ff", "#55e2b3", "#ffb455"];
   const noise = Array.from({ length: 7 }, (_, index) => {
     const y1 = 7 + ((index * 13) % 37);
     const y2 = 5 + ((index * 17 + 9) % 39);
-    return `<path d="M0 ${y1} C35 ${y1 - 7}, 63 ${y1 + 10}, 96 ${y2} S132 ${y1 - 4}, 160 ${y2}" stroke="rgba(54,121,185,.24)" stroke-width="1" fill="none"/>`;
+    return `<path d="M0 ${y1} C35 ${y1 - 7}, 63 ${y1 + 10}, 96 ${y2} S132 ${y1 - 4}, 160 ${y2}" stroke="rgba(92,227,255,.28)" stroke-width="1" fill="none"/>`;
   }).join("");
   const dots = Array.from(
     { length: 28 },
     (_, index) =>
       `<circle cx="${3 + ((index * 19) % 154)}" cy="${3 + ((index * 11) % 42)}" r="${
         index % 3 === 0 ? 1.3 : 0.8
-      }" fill="rgba(43,112,173,.25)"/>`,
+      }" fill="rgba(92,227,255,.28)"/>`,
   ).join("");
   const chars = [...code]
     .map(
@@ -456,7 +460,7 @@ function captchaSvg(code) {
     )
     .join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="48" viewBox="0 0 150 48">
-    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e8f7ff"/><stop offset=".55" stop-color="#f9fcff"/><stop offset="1" stop-color="#dff2ff"/></linearGradient></defs>
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071421"/><stop offset=".55" stop-color="#0c2236"/><stop offset="1" stop-color="#071421"/></linearGradient></defs>
     <rect width="150" height="48" rx="10" fill="url(#bg)"/>
     ${noise}
     ${dots}
@@ -578,6 +582,12 @@ async function handleApi(request, response) {
       recordLoginFailure(request, body.username);
       throw new HttpError(401, "账号、密码或身份不匹配", "INVALID_CREDENTIALS");
     }
+    if (user.status === "pending") {
+      throw new HttpError(403, "工作人员账号正在等待总监督部门审核", "STAFF_APPROVAL_PENDING");
+    }
+    if (user.status !== "active") {
+      throw new HttpError(403, "账号申请未通过审核，请联系总监督部门", "ACCOUNT_NOT_ACTIVE");
+    }
     clearLoginFailures(request, body.username);
     const sessionId = createSession(user);
     writeAudit(request, { user }, "auth.login", "session", sessionId);
@@ -593,7 +603,7 @@ async function handleApi(request, response) {
     if (!validateUsername(body.username)) {
       throw new HttpError(
         400,
-        "账号必须以英文字母开头，仅允许英文字母、数字和下划线，长度为 4-24 位",
+        "账号必须以英文字母开头，仅允许英文字母、数字和下划线，长度为 6-12 位",
         "INVALID_USERNAME",
       );
     }
@@ -622,17 +632,10 @@ async function handleApi(request, response) {
       body.fieldPosition,
       body.department,
     );
-    if (body.role !== "citizen") {
-      const submittedCode = Buffer.from(String(body.registrationCode || ""));
-      const configuredCode = Buffer.from(staffRegistrationCode);
-      if (!configuredCode.length || submittedCode.length !== configuredCode.length ||
-          !timingSafeEqual(submittedCode, configuredCode)) {
-        throw new HttpError(403, "工作人员注册需要部署方提供的注册码", "STAFF_REGISTRATION_RESTRICTED");
-      }
-    }
 
     const password = await hashPassword(body.password);
     const now = new Date().toISOString();
+    const pendingApproval = body.role !== "citizen";
     const user = {
       id: randomUUID(),
       username: body.username,
@@ -642,30 +645,64 @@ async function handleApi(request, response) {
       fieldPosition: assignment.fieldPosition,
       passwordHash: password.hash,
       salt: password.salt,
-      status: "active",
+      status: pendingApproval ? "pending" : "active",
       createdAt: now,
       updatedAt: now,
     };
-    db.prepare(`
-      INSERT INTO users (
-        id, username, name, department, role, field_position, password_hash,
-        salt, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-    `).run(
-      user.id,
-      user.username,
-      user.name,
-      user.department,
-      user.role,
-      user.fieldPosition,
-      user.passwordHash,
-      user.salt,
-      now,
-      now,
-    );
+    const applicationId = pendingApproval ? randomUUID() : null;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(`
+        INSERT INTO users (
+          id, username, name, department, role, field_position, password_hash,
+          salt, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        user.id,
+        user.username,
+        user.name,
+        user.department,
+        user.role,
+        user.fieldPosition,
+        user.passwordHash,
+        user.salt,
+        user.status,
+        now,
+        now,
+      );
+      if (pendingApproval) {
+        db.prepare(`
+          INSERT INTO staff_applications (
+            id, user_id, status, apply_note, created_at, updated_at
+          ) VALUES (?, ?, 'pending', ?, ?, ?)
+        `).run(
+          applicationId,
+          user.id,
+          String(body.applyNote || "").trim().slice(0, 500),
+          now,
+          now,
+        );
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+    writeAudit(request, { user }, "auth.register", "user", user.id, {
+      pendingApproval,
+      applicationId,
+    });
+    if (pendingApproval) {
+      success(response, {
+        user: publicUser(user),
+        pendingApproval: true,
+        applicationId,
+        message: "工作人员账号申请已提交，等待总监督部门审核。",
+      }, 202);
+      return;
+    }
     const sessionId = createSession(user);
-    writeAudit(request, { user }, "auth.register", "user", user.id);
-    success(response, { user: publicUser(user) }, 201, {
+    success(response, { user: publicUser(user), pendingApproval: false }, 201, {
       "Set-Cookie": sessionCookie(sessionId),
     });
     return;

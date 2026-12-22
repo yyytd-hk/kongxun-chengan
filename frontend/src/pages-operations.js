@@ -228,7 +228,7 @@ function opsDashboard(role = "intake") {
     ${pageHead(
       isIntake ? "受理审理总览" : "派遣调度总览",
       isIntake
-        ? "统一接收群众投诉、飞机巡检、飞机复检与大领导紧急任务，完成合格、存疑、不合格三路审理。"
+        ? "统一接收群众投诉、飞机巡检、飞机复检与总监督部门紧急任务，完成合格、存疑、不合格三路审理。"
         : "接收受理通过的任务，完成整改派遣、定期巡检、复检协调与结项判断。",
       isIntake
         ? `<button class="secondary-btn" data-route="ops-citizen-reports">群众上报</button>
@@ -503,7 +503,7 @@ function opsReview() {
   return `
     ${pageHead(
       "受理结果审理",
-      "对群众视频、飞机巡检、飞机复检和大领导紧急任务进行人工审理；AI 识别仅作辅助，审理结论以人工为准。",
+      "对群众视频、飞机巡检、飞机复检和总监督部门紧急任务进行人工审理；AI 识别仅作辅助，审理结论以人工为准。",
       "",
     )}
     <section class="card event-review-list-card">
@@ -640,7 +640,7 @@ async function renderVerificationDetail(root, workOrderId, notify) {
         <div class="card-body verification-decision-bar">
           <div>
             <strong>本次验收决策</strong>
-            <span>请先审查原始图片与整改后图片，再确认是否整改到位。S0 工单通过后自动提交大领导确认。</span>
+            <span>请先审查原始图片与整改后图片，再确认是否整改到位。S0 工单通过后自动提交总监督部门确认。</span>
           </div>
           <div class="verification-actions">
             <button class="verification-action-btn" data-action="return-evidence" data-work-order-id="${escapeHtml(order.id)}">退回补拍</button>

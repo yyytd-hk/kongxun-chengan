@@ -18,7 +18,7 @@ import {
   TASKS,
   WORK_ORDERS,
 } from "./data.js";
-import { renderLeaderPage } from "./pages-leader.js";
+import { mountLeaderPage, renderLeaderPage } from "./pages-leader.js";
 import {
   publishImportedMapLayer,
   registerImportedMapLayer,
@@ -207,7 +207,16 @@ function passwordToggleMarkup(inputId, label) {
   `;
 }
 
-function renderLogin(errorMessage = "") {
+const ROLE_ICONS = {
+  leader: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.2-5 9-5 9 5 9 5-3.2 5-9 5-9-5-9-5Z"/><circle cx="12" cy="12" r="2.4"/><path d="M12 7v10"/></svg>',
+  intake: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 14h5l1.5 2h3L15 14h5"/><path d="M9 9h6"/></svg>',
+  dispatch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 4l-7 17-3-7-8-3Z"/><path d="m11 14 4-4"/></svg>',
+  pilot: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.4"/><circle cx="18" cy="7" r="2.4"/><path d="M8 8.5 12 12l4-3.5M8 17h8M12 12v5M7 17l-2 3M17 17l2 3"/></svg>',
+  rectifier: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-2.5 2-3Z"/></svg>',
+  citizen: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10"/><path d="m15 10 6-3v10l-6-3z"/><circle cx="8" cy="12" r="1.5"/></svg>',
+};
+
+function renderLogin(errorMessage = "", infoMessage = "") {
   const availableRoleKeys = IS_CITIZEN_ENTRY
     ? ["citizen"]
     : ["leader", "intake", "dispatch", "pilot", "rectifier"];
@@ -216,7 +225,7 @@ function renderLogin(errorMessage = "") {
   const registrationDepartment = (() => {
     if (selectedRegisterRole === "citizen") return null;
     if (selectedRegisterRole === "leader") {
-      return { fixed: "城市运行管理中心", options: [] };
+      return { fixed: "总监督部门", options: [] };
     }
     if (selectedRegisterRole === "intake") {
       return { fixed: "受理部门", options: [] };
@@ -270,26 +279,20 @@ function renderLogin(errorMessage = "") {
             <h2>${authMode === "login"
               ? (IS_CITIZEN_ENTRY ? "群众上报端登录" : "内部工作台登录")
               : (IS_CITIZEN_ENTRY ? "注册群众账号" : "创建工作人员账户")}</h2>
-            ${authMode === "register" ? "<p>群众可自助注册；工作人员需要注册码。</p>" : ""}
+            ${authMode === "register" ? "<p>群众可自助注册；工作人员提交申请后由总监督部门审核。</p>" : ""}
           </header>
 
           <div class="auth-mode-switch" role="tablist" aria-label="登录或注册">
             <button class="auth-mode-btn ${authMode === "login" ? "active" : ""}" type="button" data-auth-mode="login">登录</button>
             <button class="auth-mode-btn ${authMode === "register" ? "active" : ""}" type="button" data-auth-mode="register">注册</button>
           </div>
-          <div class="entry-channel-link">
-            ${IS_CITIZEN_ENTRY
-              ? '<a href="/">← 返回内部工作台入口</a>'
-              : '<a href="/citizen">进入群众独立上报入口 →</a>'}
-          </div>
-
           <div class="role-selector" role="radiogroup" aria-label="${authMode === "login" ? "选择登录身份" : "选择注册身份"}">
             ${availableRoleKeys
               .map((roleKey) => ROLE_META[roleKey])
               .map(
                 (item) => `
                   <button class="role-choice ${item.key === activeRoleKey ? "active" : ""}" type="button" data-login-role="${item.key}" role="radio" aria-checked="${item.key === activeRoleKey}">
-                    <span class="role-choice-icon">${item.short}</span>
+                    <span class="role-choice-icon">${ROLE_ICONS[item.key] || ROLE_ICONS.citizen}</span>
                     <strong>${item.label}</strong>
                     <span>${item.description}</span>
                   </button>
@@ -300,6 +303,7 @@ function renderLogin(errorMessage = "") {
 
           <form id="auth-form" class="login-form" novalidate>
             ${errorMessage ? `<div class="form-error" role="alert">${escapeHtml(errorMessage)}</div>` : ""}
+            ${infoMessage ? `<div class="form-info" role="status">${escapeHtml(infoMessage)}</div>` : ""}
             ${
               authMode === "register"
                 ? `
@@ -318,9 +322,9 @@ function renderLogin(errorMessage = "") {
                   }
                   ${selectedRegisterRole !== "citizen" ? `
                     <div class="form-field">
-                      <label for="registration-code">工作人员注册码</label>
-                      <div class="input-shell">
-                        <input id="registration-code" name="registrationCode" type="password" autocomplete="off" required />
+                      <label for="apply-note">申请说明（选填）</label>
+                      <div class="input-shell input-shell-textarea">
+                        <textarea id="apply-note" name="applyNote" maxlength="500" rows="3" placeholder="可填写岗位、所属单位或申请理由，供总监督部门审核"></textarea>
                       </div>
                     </div>
                   ` : ""}
@@ -358,7 +362,7 @@ function renderLogin(errorMessage = "") {
               <label for="username">账号</label>
               <div class="input-shell">
                 <span class="input-icon">●</span>
-                <input id="username" name="username" autocomplete="username" placeholder="${authMode === "login" ? "请输入账号" : "4-24 位字母、数字或下划线"}" value="${authMode === "login" ? escapeHtml(role.username) : ""}" />
+                <input id="username" name="username" autocomplete="username" placeholder="${authMode === "login" ? "请输入账号" : "6-12 位，字母开头，可含数字和下划线"}" value="${authMode === "login" ? escapeHtml(role.username) : ""}" />
               </div>
             </div>
             <div class="form-field">
@@ -395,7 +399,9 @@ function renderLogin(errorMessage = "") {
                 </button>
               </div>
             </div>
-            <button class="primary-btn login-submit" type="submit">${authMode === "login" ? "登 录" : "注 册 并 登 录"}</button>
+            <button class="primary-btn login-submit" type="submit">${authMode === "login"
+              ? "登 录"
+              : selectedRegisterRole === "citizen" ? "注 册 并 登 录" : "提 交 账 号 申 请"}</button>
           </form>
 
           ${
@@ -403,16 +409,16 @@ function renderLogin(errorMessage = "") {
               ? `
                 <div class="demo-credentials">
                   <strong>演示账号：</strong>
-                  大领导 <b>manager01 / Manager01</b> · 受理部门 <b>intake01 / Intake01</b>
+                  总监督部门 <b>manager01 / Manager01</b> · 受理部门 <b>intake01 / Intake01</b>
                   · 派遣部门 <b>dispatch01 / Dispatch01</b><br />
-                  飞手 <b>pilot01 / Pilot01</b> · 执行整改部门 <b>rectifier01 / Rectify01</b>
+                  飞手 <b>pilot01 / Pilot01</b> · 整改部门 <b>rectifier01 / Rectify01</b>
                   ${IS_CITIZEN_ENTRY ? " · 群众 <b>citizen01 / Citizen01</b>" : ""}
                 </div>
               `
               : authMode === "register" ? `
                 <div class="demo-credentials">
                   <strong>注册说明：</strong>
-                  账号 4-24 位，以英文字母开头；密码规则与服务端一致；注册成功后自动登录。
+                  账号 6-12 位，以英文字母开头；群众注册成功后自动登录；工作人员提交申请后由总监督部门审核。
                 </div>
               ` : ""
           }
@@ -470,6 +476,10 @@ function bindLoginEvents() {
       renderLogin("请输入账号。");
       return;
     }
+    if (!/^[A-Za-z][A-Za-z0-9_]{5,11}$/.test(username)) {
+      renderLogin("账号必须以英文字母开头，仅允许英文字母、数字和下划线，长度为 6-12 位。");
+      return;
+    }
     if (!validatePassword(password)) {
       renderLogin(`密码不符合规则：${getPasswordRuleText()}`);
       document.querySelector("#username").value = username;
@@ -496,6 +506,7 @@ function bindLoginEvents() {
       } else {
         const name = form.elements.name?.value.trim() || "";
         const department = form.elements.department?.value.trim() || "";
+        const applyNote = form.elements.applyNote?.value.trim() || "";
         const fieldPosition =
           selectedRegisterRole === "pilot" || selectedRegisterRole === "rectifier"
             ? selectedRegisterRole
@@ -515,10 +526,16 @@ function bindLoginEvents() {
           password,
           role: selectedRegisterRole,
           fieldPosition,
-          registrationCode: form.elements.registrationCode?.value,
+          applyNote,
           captchaId,
           captchaCode: captcha,
         });
+      }
+      if (result.pendingApproval) {
+        authMode = "login";
+        selectedRole = selectedRegisterRole;
+        renderLogin("", result.message || "账号申请已提交，等待总监督部门审核。");
+        return;
       }
       saveSession(result);
       toast(`欢迎，${result.user.name}`, "success");
@@ -702,6 +719,7 @@ function renderAppShell(pageId) {
   mountFieldPage(allowedPage, { toast });
   mountOperationsPage(allowedPage, { notify: toast });
   mountCitizenPage(allowedPage);
+  mountLeaderPage(allowedPage, { notify: toast });
 }
 
 function mountCitizenPage(page) {
@@ -1542,7 +1560,7 @@ async function openRiskModal(id) {
             </div>
           </div>
         </div>
-        <div class="page-note">大领导可执行催办、升级和跨部门协调，但不会直接修改航线、ROI 或飞手参数。</div>
+        <div class="page-note">总监督部门可执行催办、升级和跨部门协调，但不会直接修改航线、ROI 或飞手参数。</div>
       </div>
       <div class="modal-foot">
         <button class="ghost-btn" type="button" data-modal-close>关闭</button>
@@ -1616,7 +1634,7 @@ async function openApprovalModal(id) {
             <div class="timeline">
               <div class="timeline-item"><b>受理部门提交审批</b>附问题图片、整改图片和处置说明</div>
               <div class="timeline-item"><b>系统完整性检查</b>前后视角可比较，证据链完整</div>
-              <div class="timeline-item"><b>等待大领导决策</b>可选择批准或退回补充材料</div>
+              <div class="timeline-item"><b>等待总监督部门决策</b>可选择批准或退回补充材料</div>
             </div>
           </div>
         </div>
@@ -1890,63 +1908,79 @@ function openDispatchedTaskDetail(taskId, eventId = "") {
 }
 
 function openTaskModal() {
+  const leaderEmergency = session?.user?.role === "leader";
   openModal(
     `
       <div class="modal-head">
-        <h3>创建 ROI 巡检任务</h3>
+        <h3>${leaderEmergency ? "下达紧急任务" : "创建 ROI 巡检任务"}</h3>
         <button class="icon-btn" type="button" data-modal-close>×</button>
       </div>
       <form id="task-form">
         <div class="modal-body">
           <div class="form-grid">
             <label>任务名称<input name="title" placeholder="例如：暴雨预警排水口核验" required /></label>
-            <div class="form-grid two">
-              <label>风险等级
-                <select name="priority">
-                  <option value="S0">S0 高风险紧急</option>
-                  <option value="S1">S1 较高优先级</option>
-                  <option value="S2">S2 计划性维护</option>
-                  <option value="S3">S3 常态化治理</option>
-                </select>
-              </label>
-              <label>任务来源
-                <select name="type">
-                  <option>周期任务</option>
-                  <option>告警触发</option>
-                  <option>外部告警</option>
-                  <option>人工补录</option>
-                </select>
-              </label>
-            </div>
-            <label>巡检区域<input name="region" placeholder="例如：东门片区" required /></label>
-            <fieldset class="roi-select-grid">
-              <legend>选择任务 ROI <span data-roi-selection-count>已选 ${ROI_ITEMS.length} 个</span></legend>
-              ${ROI_ITEMS.map(
-                (roi) => `
-                  <label>
-                    <input type="checkbox" name="roiIds" value="${escapeHtml(roi.id)}" checked />
-                    <span><strong>${escapeHtml(roi.name)}</strong><small>${escapeHtml(roi.id)} · ${escapeHtml(roi.region)}</small></span>
-                  </label>
-                `,
-              ).join("")}
-            </fieldset>
+            ${leaderEmergency ? `
+              <div class="emergency-modal-banner">
+                <strong>S0 紧急通道</strong>
+                <span>提交后直接进入受理部门置顶队列，优先审理和派遣。</span>
+              </div>
+            ` : `
+              <div class="form-grid two">
+                <label>风险等级
+                  <select name="priority">
+                    <option value="S0">S0 高风险紧急</option>
+                    <option value="S1">S1 较高优先级</option>
+                    <option value="S2">S2 计划性维护</option>
+                    <option value="S3">S3 常态化治理</option>
+                  </select>
+                </label>
+                <label>任务来源
+                  <select name="type">
+                    <option>周期任务</option>
+                    <option>告警触发</option>
+                    <option>外部告警</option>
+                    <option>人工补录</option>
+                  </select>
+                </label>
+              </div>
+              <fieldset class="roi-select-grid">
+                <legend>选择任务 ROI <span data-roi-selection-count>已选 ${ROI_ITEMS.length} 个</span></legend>
+                ${ROI_ITEMS.map(
+                  (roi) => `
+                    <label>
+                      <input type="checkbox" name="roiIds" value="${escapeHtml(roi.id)}" checked />
+                      <span><strong>${escapeHtml(roi.name)}</strong><small>${escapeHtml(roi.id)} · ${escapeHtml(roi.region)}</small></span>
+                    </label>
+                  `,
+                ).join("")}
+              </fieldset>
+            `}
+            <label>${leaderEmergency ? "任务位置" : "巡检区域"}
+              <input name="region" placeholder="${leaderEmergency ? "例如：东环路下穿通道" : "例如：东门片区"}" required />
+            </label>
             ${deadlinePickerMarkup()}
-            <label>拍摄要求<textarea name="requirement" placeholder="只描述业务目标和证据要求，不填写航点"></textarea></label>
-            <div class="page-note">任务创建后先进入“待下发”；在任务列表中下发到现场执行组后，由飞手接单并独立设计航线。</div>
+            <label>${leaderEmergency ? "处置要求" : "拍摄要求"}
+              <textarea name="requirement" placeholder="${leaderEmergency ? "说明紧急处置目标、协同要求和反馈时限" : "只描述业务目标和证据要求，不填写航点"}" ${leaderEmergency ? "required" : ""}></textarea>
+            </label>
+            <div class="page-note">${leaderEmergency
+              ? "紧急任务以 S0 直接进入受理部门；受理通过后由派遣部门快速联系整改和复检。"
+              : "任务创建后先进入“待下发”；在任务列表中下发到现场执行组后，由飞手接单并独立设计航线。"}</div>
           </div>
         </div>
         <div class="modal-foot">
           <button class="ghost-btn" type="button" data-modal-close>取消</button>
-          <button class="primary-btn" type="submit">创建待下发任务</button>
+          <button class="primary-btn" type="submit">${leaderEmergency ? "确认下达紧急任务" : "创建待下发任务"}</button>
         </div>
       </form>
     `,
     {
       width: "620px",
+      modalClass: leaderEmergency ? "emergency-task-modal" : "",
       onMount(root, close) {
         const syncRoiCount = () => {
           const count = root.querySelectorAll('input[name="roiIds"]:checked').length;
-          root.querySelector("[data-roi-selection-count]").textContent = `已选 ${count} 个`;
+          const output = root.querySelector("[data-roi-selection-count]");
+          if (output) output.textContent = `已选 ${count} 个`;
         };
         root.querySelectorAll('input[name="roiIds"]').forEach((input) => {
           input.addEventListener("change", syncRoiCount);
@@ -1955,30 +1989,36 @@ function openTaskModal() {
           event.preventDefault();
           const form = event.currentTarget;
           const roiIds = [...form.querySelectorAll('input[name="roiIds"]:checked')].map((input) => input.value);
-          if (!roiIds.length) {
+          if (!leaderEmergency && !roiIds.length) {
             toast("请至少选择一个任务 ROI", "error");
             return;
           }
           try {
             const deadline = readDeadline(form);
+            const priority = leaderEmergency ? "S0" : form.elements.priority.value;
             await api.createTask({
               title: form.elements.title.value.trim(),
-              priority: form.elements.priority.value,
-              type: form.elements.type.value,
-              source: `${form.elements.type.value} · 受理部门创建`,
+              priority,
+              type: leaderEmergency ? "紧急任务" : form.elements.type.value,
+              source: leaderEmergency
+                ? "总监督部门紧急下达"
+                : `${form.elements.type.value} · 受理部门创建`,
               region: form.elements.region.value.trim(),
-              rois: roiIds.length,
-              roiIds,
-              status: "待下发",
-              statusTone: "gray",
+              rois: leaderEmergency ? 0 : roiIds.length,
+              roiIds: leaderEmergency ? [] : roiIds,
+              status: leaderEmergency ? "待受理" : "待下发",
+              statusTone: leaderEmergency ? "red" : "gray",
               deadline: deadline.deadline,
               deadlineAt: deadline.deadlineAt,
-              deadlineTone: form.elements.priority.value === "S0" ? "danger" : "warning",
-              requirement: form.elements.requirement.value.trim() || "按 ROI 业务要求完成证据采集",
-              owner: "待分配",
+              deadlineTone: priority === "S0" ? "danger" : "warning",
+              requirement: form.elements.requirement.value.trim()
+                || (leaderEmergency ? "立即核查并按 S0 优先处置" : "按 ROI 业务要求完成证据采集"),
+              owner: leaderEmergency ? "受理部门" : "待分配",
             });
             close();
-            toast("任务已创建，等待下发到现场执行组", "success");
+            toast(leaderEmergency
+              ? "紧急任务已下达，已进入受理部门置顶队列"
+              : "任务已创建，等待下发到现场执行组", "success");
             render();
           } catch (error) {
             toast(error.message, "error");
@@ -2057,7 +2097,7 @@ function openRectificationModal() {
             <div class="evidence-check-list compact">
               <div class="check-item"><i class="check-icon">✓</i>提交时自动附加拍摄时间、GPS 和工单编号</div>
               <div class="check-item"><i class="check-icon">✓</i>建议包含全景照片、问题点近景和连续视频</div>
-              <div class="check-item"><i class="check-icon">✓</i>S0 事件由大领导最终确认，受理部门不能单独关闭</div>
+              <div class="check-item"><i class="check-icon">✓</i>S0 事件由总监督部门最终确认，受理部门不能单独关闭</div>
             </div>
             <div class="page-note">提交后进入“待受理部门验收”。不会默认启动无人机复检；只有证据不足、争议或复发时才转无人机复核。</div>
           </div>
@@ -2534,7 +2574,7 @@ function bindGlobalActions() {
     }
 
     if (action === "escalate-risk") {
-      await api.urgeRisk(actionButton.dataset.id, "大领导发起催办");
+      await api.urgeRisk(actionButton.dataset.id, "总监督部门发起催办");
       document.querySelector("#modal-root").innerHTML = "";
       toast("催办已发送至责任部门，并记录审计日志", "success");
       await render();
@@ -2560,7 +2600,7 @@ function bindGlobalActions() {
     if (action === "approve") {
       const comment =
         document.querySelector("#approval-comment")?.value.trim() ||
-        "大领导批准通过";
+        "总监督部门批准通过";
       await api.reviewApproval(actionButton.dataset.id, "approve", comment);
       document.querySelector("#modal-root").innerHTML = "";
       toast("审批已通过，记录已写入审计日志", "success");
@@ -2706,7 +2746,7 @@ function bindGlobalActions() {
         method: "PHOTO",
         comment: "现场照片与连续视频初验合理，提交 S0 管理确认",
       });
-      toast("整改证据验收通过；S0 工单已提交大领导最终确认", "success");
+      toast("整改证据验收通过；S0 工单已提交总监督部门最终确认", "success");
       await render();
       return;
     }

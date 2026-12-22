@@ -52,6 +52,7 @@ $env:TMP = $tempDirectory
 $env:XDG_CACHE_HOME = $cacheDirectory
 
 $url = "http://$($env:KXZA_HOST):$($env:KXZA_PORT)"
+$citizenUrl = "$url/citizen"
 $healthUrl = "$url/api/health"
 
 function Get-KxzaHealth {
@@ -101,12 +102,14 @@ function Open-KxzaBrowser {
       "--user-data-dir=`"$browserProfileDirectory`"",
       "--no-first-run",
       "--no-default-browser-check",
-      $url
+      "--new-window",
+      $url,
+      $citizenUrl
     )
     return
   }
 
-  Write-Warning "Chrome/Edge was not found. Open $url in your browser manually."
+  Write-Warning "Chrome/Edge was not found. Open $url and $citizenUrl in your browser manually."
 }
 
 function Stop-StaleProjectServer {
@@ -172,7 +175,7 @@ if ($NoBrowser) {
 } else {
   Write-Host "[OK] Opening internal workspace: $url"
 }
-Write-Host "[INFO] Citizen portal: $url/citizen"
+Write-Host "[INFO] Independent citizen URL: $citizenUrl"
 Write-Host ""
 Write-Host "Keep this window open while using the system."
 Write-Host "Press Ctrl+C or close this window to stop the backend."

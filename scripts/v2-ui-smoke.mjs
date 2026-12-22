@@ -199,6 +199,47 @@ async function inspectWorkspace(role, expectedNav) {
   return state;
 }
 
+async function auditPageBackgrounds(role, page) {
+  await evaluate(`location.hash = ${JSON.stringify(page)}`);
+  await waitForExpression(
+    `location.hash === ${JSON.stringify(`#${page}`)} && Boolean(document.querySelector(".content"))`,
+  );
+  await sleep(280);
+  const state = await evaluate(`(() => {
+    const visible = [...document.querySelectorAll("body *")].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 2 && rect.height > 2 && style.display !== "none" &&
+        style.visibility !== "hidden" && Number(style.opacity) > 0;
+    });
+    const whiteFill = visible.map((element) => {
+      const style = getComputedStyle(element);
+      const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+      if (!match) return null;
+      const [, r, g, b, alpha = "1"] = match;
+      if (Number(r) < 225 || Number(g) < 225 || Number(b) < 225 || Number(alpha) < 0.65) return null;
+      return {
+        tag: element.tagName,
+        className: String(element.className || "").slice(0, 120),
+        id: element.id || "",
+        color: style.backgroundColor,
+        text: element.innerText?.slice(0, 60) || ""
+      };
+    }).filter(Boolean);
+    return {
+      overflow: document.documentElement.scrollWidth > innerWidth + 1,
+      whiteFill,
+      title: document.title
+    };
+  })()`);
+  assert.equal(state.overflow, false, `${role}/${page} 存在横向溢出`);
+  assert.equal(
+    state.whiteFill.length,
+    0,
+    `${role}/${page} 仍存在白色填充：${JSON.stringify(state.whiteFill.slice(0, 12))}`,
+  );
+}
+
 try {
   await waitForUrl(`${baseUrl}/api/health`);
   await waitForUrl(`http://127.0.0.1:${debugPort}/json/version`);
@@ -231,18 +272,136 @@ try {
     mobile: false,
   });
 
+  await navigate(baseUrl);
+  await evaluate(`(async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    sessionStorage.removeItem("kxza.session");
+  })()`);
+  await command("Page.reload");
+  await waitForExpression(`Boolean(document.querySelector("#captcha-image")?.dataset.captchaId)`);
+  const loginAudit = await evaluate(`(() => {
+    const icons = [...document.querySelectorAll(".role-choice-icon")];
+    const whiteFill = [...document.querySelectorAll("body *")].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+      if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
+      const [, r, g, b, alpha = "1"] = match;
+      return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+    }).map((element) => ({ tag: element.tagName, className: String(element.className || ""), text: element.innerText?.slice(0, 40) || "" }));
+    return {
+      iconCount: icons.length,
+      allCircular: icons.every((item) => getComputedStyle(item).borderRadius === "50%"),
+      allHaveSvg: icons.every((item) => Boolean(item.querySelector("svg"))),
+      iconText: icons.map((item) => item.innerText.trim()).join(""),
+      hasSmallEntryLink: Boolean(document.querySelector(".entry-channel-link")),
+      whiteFill
+    };
+  })()`);
+  assert.equal(loginAudit.iconCount, 5);
+  assert.equal(loginAudit.allCircular, true);
+  assert.equal(loginAudit.allHaveSvg, true);
+  assert.equal(loginAudit.iconText, "");
+  assert.equal(loginAudit.hasSmallEntryLink, false);
+  assert.equal(loginAudit.whiteFill.length, 0, `登录页存在白色填充：${JSON.stringify(loginAudit.whiteFill.slice(0, 10))}`);
+  await screenshot("v2-login.png");
+
+  await evaluate(`document.querySelector('[data-auth-mode="register"]').click()`);
+  await waitForExpression(`Boolean(document.querySelector('[data-login-role="rectifier"]'))`);
+  await evaluate(`document.querySelector('[data-login-role="rectifier"]').click()`);
+  await waitForExpression(`Boolean(document.querySelector("#department"))`);
+  const registerAudit = await evaluate(`(() => {
+    const select = document.querySelector("#department");
+    const style = getComputedStyle(select);
+    return {
+      hasRegistrationCode: Boolean(document.querySelector("#registration-code, [name='registrationCode']")),
+      pageTextHasRegistrationCode: document.body.innerText.includes("注册码"),
+      selectColor: style.color,
+      selectBackground: style.backgroundColor,
+      selectBorder: style.borderColor,
+      roleLabel: document.querySelector(".role-choice.active strong")?.innerText || "",
+      submitLabel: document.querySelector(".login-submit")?.innerText || ""
+    };
+  })()`);
+  assert.equal(registerAudit.hasRegistrationCode, false);
+  assert.equal(registerAudit.pageTextHasRegistrationCode, false);
+  assert.equal(registerAudit.roleLabel, "整改部门");
+  assert.match(registerAudit.selectColor, /rgb\(255,\s*255,\s*255\)/);
+  assert.equal(registerAudit.selectBackground, "rgb(7, 20, 33)");
+  assert.match(registerAudit.submitLabel, /提.*交.*账.*号.*申.*请/);
+  await screenshot("v2-register-rectifier.png");
+  await evaluate(`(() => {
+    const form = document.querySelector("#auth-form");
+    form.elements.name.value = "审核测试";
+    form.elements.applyNote.value = "市政设施巡检岗位申请";
+    form.elements.department.value = "市政设施部门";
+    form.elements.username.value = "applytest01";
+    form.elements.password.value = "Apply123";
+    form.querySelector("#confirm-password").value = "Apply123";
+    const svg = atob(document.querySelector("#captcha-image").src.split(",")[1]);
+    form.elements.captcha.value = [...svg.matchAll(/<text[^>]*>([^<]+)<\\/text>/g)].map((match) => match[1]).join("");
+    form.requestSubmit();
+  })()`);
+  await waitForExpression(`document.querySelector(".form-info")?.innerText.includes("等待总监督部门审核")`);
+
   const roleChecks = [
-    { role: "leader", username: "manager01", password: "Manager01", home: "leader-dashboard", nav: ["全域态势", "紧急任务"] },
-    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理审理", "群众上报", "流转工单"] },
-    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["整改派遣", "复检与结项", "区域与周期规则"] },
-    { role: "pilot", username: "pilot01", password: "Pilot01", home: "field-tasks", nav: ["任务中心", "航线设计", "地图与禁飞区"] },
-    { role: "rectifier", username: "rectifier01", password: "Rectify01", home: "field-tasks", nav: ["待整改", "整改反馈", "处置记录"] },
+    { role: "leader", username: "manager01", password: "Manager01", home: "leader-dashboard", nav: ["全域态势", "紧急任务"], routes: ["leader-dashboard", "leader-risks", "leader-approvals", "leader-applications", "leader-emergency"] },
+    { role: "intake", username: "intake01", password: "Intake01", home: "ops-dashboard", nav: ["受理审理", "群众上报", "流转工单"], routes: ["ops-dashboard", "ops-review", "ops-citizen-reports", "ops-tasks", "ops-workorders", "ops-events"] },
+    { role: "dispatch", username: "dispatch01", password: "Dispatch01", home: "ops-dashboard", nav: ["整改派遣", "复检与结项", "区域与周期规则"], routes: ["ops-dashboard", "ops-workorders", "ops-tasks", "ops-roi", "ops-verification", "ops-events"] },
+    { role: "pilot", username: "pilot01", password: "Pilot01", home: "field-tasks", nav: ["任务中心", "航线设计", "地图与禁飞区"], routes: ["field-tasks", "field-route", "ops-events", "field-flight", "field-records"] },
+    { role: "rectifier", username: "rectifier01", password: "Rectify01", home: "field-tasks", nav: ["待整改", "整改反馈", "处置记录"], routes: ["field-tasks", "field-rectify", "field-rectification-records"] },
   ];
 
   const results = {};
   for (const item of roleChecks) {
     await loginInBrowser({ role: item.role, username: item.username, password: item.password, home: item.home });
     results[item.role] = await inspectWorkspace(item.role, item.nav);
+    if (item.role === "leader") {
+      const leaderTop = await evaluate(`(() => {
+        const content = document.querySelector(".content");
+        return {
+          secondBlockIsMap: content?.children[1]?.classList.contains("leader-wide-map") || false,
+          hasWideMap: Boolean(document.querySelector(".leader-wide-map .map-card")),
+          chartCards: document.querySelectorAll(".leader-chart-card").length,
+          s2Background: getComputedStyle(document.querySelector(".priority-cell.s2")).backgroundColor
+        };
+      })()`);
+      assert.equal(leaderTop.secondBlockIsMap, true);
+      assert.equal(leaderTop.hasWideMap, true);
+      assert.equal(leaderTop.chartCards, 3);
+      assert.notEqual(leaderTop.s2Background, "rgb(237, 245, 255)");
+    }
+    for (const page of item.routes) {
+      await auditPageBackgrounds(item.role, page);
+    }
+    await evaluate(`location.hash = ${JSON.stringify(`#${item.home}`)}`);
+    await waitForExpression(`location.hash === ${JSON.stringify(`#${item.home}`)}`);
+    await sleep(220);
+    if (item.role === "leader") {
+      await evaluate(`document.querySelector('[data-action="create-task"]').click()`);
+      await waitForExpression(`Boolean(document.querySelector(".emergency-task-modal"))`);
+      const emergencyAudit = await evaluate(`(() => {
+        const modal = document.querySelector(".emergency-task-modal");
+        const whiteFill = [...modal.querySelectorAll("*")].filter((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+          if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
+          const [, r, g, b, alpha = "1"] = match;
+          return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+        }).map((element) => ({ tag: element.tagName, className: String(element.className || ""), text: element.innerText?.slice(0, 40) || "" }));
+        return {
+          title: modal.querySelector(".modal-head h3")?.innerText || "",
+          hasRoiPicker: Boolean(modal.querySelector(".roi-select-grid")),
+          whiteFill
+        };
+      })()`);
+      assert.equal(emergencyAudit.title, "下达紧急任务");
+      assert.equal(emergencyAudit.hasRoiPicker, false);
+      assert.equal(emergencyAudit.whiteFill.length, 0, `紧急任务弹窗存在白色填充：${JSON.stringify(emergencyAudit.whiteFill.slice(0, 10))}`);
+      await screenshot("v2-emergency-modal.png");
+      await evaluate(`document.querySelector(".emergency-task-modal [data-modal-close]").click()`);
+    }
     await screenshot(`v2-${item.role}.png`);
   }
 
@@ -259,6 +418,7 @@ try {
   })`);
   assert.equal(citizenLogin.roles.length, 1);
   assert.match(citizenLogin.roles[0], /群众/);
+  await screenshot("v2-citizen-login.png");
   await loginInBrowser({
     entry: "/citizen?entry=citizen",
     role: "citizen",
@@ -272,14 +432,35 @@ try {
     categoryOptions: document.querySelector('select[name="category"]')?.options.length || 0,
     nav: [...document.querySelectorAll(".nav-link")].map((item) => item.innerText.trim()),
     bodySize: parseFloat(getComputedStyle(document.body).fontSize),
-    overflow: document.documentElement.scrollWidth > innerWidth + 1
+    overflow: document.documentElement.scrollWidth > innerWidth + 1,
+    whiteFill: [...document.querySelectorAll("body *")].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+      if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
+      const [, r, g, b, alpha = "1"] = match;
+      return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+    }).map((element) => ({ tag: element.tagName, className: String(element.className || "") }))
   })`);
   assert.match(citizenState.shell, /role-citizen/);
   assert.equal(citizenState.hasVideoInput, true);
   assert.equal(citizenState.categoryOptions, 6);
   assert.equal(citizenState.overflow, false);
   assert.ok(citizenState.bodySize >= 14);
+  assert.equal(citizenState.whiteFill.length, 0, `群众上报页存在白色填充：${JSON.stringify(citizenState.whiteFill)}`);
   await screenshot("v2-citizen-report.png");
+  await evaluate(`location.hash = "citizen-reports"`);
+  await waitForExpression(`location.hash === "#citizen-reports" && Boolean(document.querySelector("#citizen-feature"))`);
+  await sleep(260);
+  const citizenListWhite = await evaluate(`[...document.querySelectorAll("#citizen-feature *")].filter((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const match = style.backgroundColor.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+    if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden" || !match) return false;
+    const [, r, g, b, alpha = "1"] = match;
+    return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
+  }).map((element) => ({ tag: element.tagName, className: String(element.className || "") }))`);
+  assert.equal(citizenListWhite.length, 0, `我的上报页存在白色填充：${JSON.stringify(citizenListWhite)}`);
   results.citizen = citizenState;
 
   await writeFile(
