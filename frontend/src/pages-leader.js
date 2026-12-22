@@ -8,7 +8,6 @@ import {
 } from "./data.js";
 import {
   escapeHtml,
-  mapCanvas,
   pageHead,
   priorityBadge,
   priorityStrip,
@@ -17,6 +16,170 @@ import {
   statusPill,
 } from "./ui.js";
 import { api } from "./api.js";
+
+function leaderCommandDeck() {
+  const bars = [42, 68, 55, 82, 64, 91, 73, 86, 61, 77];
+  const events = EVENTS.slice(0, 4);
+  return `
+    <section class="leader-command-deck" aria-label="全域态势综合指挥大屏">
+      <aside class="leader-cc-side left">
+        <article class="card cc-panel cc-overview-panel">
+          <div class="cc-panel-title"><span>闭环任务构成</span><b>实时</b></div>
+          <div class="cc-overview-body">
+            <svg class="cc-ring" viewBox="0 0 150 150" aria-label="闭环任务构成环形图">
+              <circle cx="75" cy="75" r="50" class="cc-ring-track"></circle>
+              <circle cx="75" cy="75" r="50" class="cc-ring-seg seg-a" stroke-dasharray="142 172"></circle>
+              <circle cx="75" cy="75" r="50" class="cc-ring-seg seg-b" stroke-dasharray="88 226" stroke-dashoffset="-142"></circle>
+              <circle cx="75" cy="75" r="50" class="cc-ring-seg seg-c" stroke-dasharray="60 254" stroke-dashoffset="-230"></circle>
+              <text x="75" y="72" text-anchor="middle" class="cc-ring-value">92%</text>
+              <text x="75" y="91" text-anchor="middle" class="cc-ring-label">闭环率</text>
+            </svg>
+            <div class="cc-overview-legend">
+              <span><i class="cc-dot cyan"></i>已结项 <b>45</b></span>
+              <span><i class="cc-dot green"></i>复检确认 <b>28</b></span>
+              <span><i class="cc-dot orange"></i>整改中 <b>17</b></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card cc-panel cc-bar-panel">
+          <div class="cc-panel-title"><span>分时任务活跃度</span><b>今日</b></div>
+          <div class="cc-spark-bars" aria-label="分时任务活跃度柱状图">
+            ${bars.map((value, index) => `<i style="height:${value}%"><span>${String(index * 2).padStart(2, "0")}</span></i>`).join("")}
+          </div>
+        </article>
+
+        <article class="card cc-panel cc-mini-grid">
+          ${[
+            ["巡检覆盖", "18.6", "km²"],
+            ["有效影像", "1,248", "张"],
+            ["在线设备", "14 / 18", "架"],
+            ["待复检", "09", "项"],
+          ].map(([label, value, unit]) => `
+            <div class="cc-mini-cell">
+              <span>${label}</span>
+              <strong>${value}<small>${unit}</small></strong>
+            </div>
+          `).join("")}
+        </article>
+      </aside>
+
+      <article class="card cc-panel cc-center-map">
+        <div class="cc-map-title">
+          <div>
+            <strong>全域态势 · 城市治理一张图</strong>
+            <span>巡检 / 受理 / 派遣 / 整改 / 复检叠加</span>
+          </div>
+          <div class="cc-map-status">
+            <span><i></i>实时连接</span>
+            <span>更新 3 秒前</span>
+          </div>
+        </div>
+        <div class="cc-orbit-stage">
+          <svg class="cc-orbit-map" viewBox="0 0 760 560" role="img" aria-label="区域市政运行态势地图">
+            <defs>
+              <radialGradient id="ccGlobeGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#1d7db3" stop-opacity=".32"/>
+                <stop offset=".7" stop-color="#0b3a5d" stop-opacity=".16"/>
+                <stop offset="1" stop-color="#06111d" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <circle cx="380" cy="280" r="224" fill="url(#ccGlobeGlow)" class="cc-orbit-base"></circle>
+            <g class="cc-orbit-grid">
+              <circle cx="380" cy="280" r="214"></circle>
+              <circle cx="380" cy="280" r="176"></circle>
+              <circle cx="380" cy="280" r="128" stroke-dasharray="5 8"></circle>
+              <ellipse cx="380" cy="280" rx="214" ry="82"></ellipse>
+              <ellipse cx="380" cy="280" rx="92" ry="214"></ellipse>
+              <path d="M166 280H594M380 66V494"></path>
+              <path d="M224 145C314 202 446 202 536 145M224 415C314 358 446 358 536 415"></path>
+            </g>
+            <g class="cc-orbit-zone">
+              <path d="M266 176 384 132 488 184 524 286 466 380 336 404 232 328Z"></path>
+              <path d="M300 220 392 194 452 244 430 330 344 354 278 300Z"></path>
+              <path d="M350 250 408 236 430 288 390 324 338 300Z"></path>
+            </g>
+            <g class="cc-orbit-routes">
+              <path d="M206 322C282 248 340 246 382 282S476 360 548 284"></path>
+              <path d="M262 168C330 220 408 226 492 196S544 184 574 226"></path>
+              <path d="M250 384C330 340 430 340 512 390"></path>
+              <path d="M382 100C368 170 372 220 382 282S394 414 380 468"></path>
+            </g>
+            <g class="cc-orbit-pins">
+              <g transform="translate(382 282)" class="cc-pin danger"><circle r="18"></circle><circle r="7"></circle></g>
+              <g transform="translate(276 324)" class="cc-pin orange"><circle r="13"></circle><circle r="5"></circle></g>
+              <g transform="translate(498 214)" class="cc-pin cyan"><circle r="13"></circle><circle r="5"></circle></g>
+              <g transform="translate(462 374)" class="cc-pin green"><circle r="13"></circle><circle r="5"></circle></g>
+              <g transform="translate(236 184)" class="cc-pin cyan"><circle r="11"></circle><circle r="4"></circle></g>
+            </g>
+            <g class="cc-orbit-labels">
+              <g transform="translate(392 274)"><rect x="14" y="-20" width="148" height="42"></rect><text x="25" y="-3">中心城区 · 任务 18</text><text x="25" y="14" class="warn">S0 紧急 2 项</text></g>
+              <g transform="translate(210 340)"><rect x="-34" y="-15" width="122" height="34"></rect><text x="-24" y="6">北城片区 · 12</text></g>
+              <g transform="translate(510 186)"><rect x="-8" y="-15" width="132" height="34"></rect><text x="2" y="6">东城片区 · 09</text></g>
+              <g transform="translate(476 388)"><rect x="-4" y="-15" width="134" height="34"></rect><text x="6" y="6">产业园区 · 07</text></g>
+            </g>
+          </svg>
+          <div class="cc-map-kpis">
+            <span><b>42</b>任务总数</span>
+            <span><b>17</b>待受理</span>
+            <span><b>26</b>整改中</span>
+            <span><b>09</b>待复检</span>
+            <span><b>11</b>今日结项</span>
+          </div>
+        </div>
+        <div class="cc-map-footer">
+          <button type="button" class="active">全域</button>
+          <button type="button">重点片区</button>
+          <span>巡检航线 36 · 禁飞区 08 · 风险点 12</span>
+        </div>
+      </article>
+
+      <aside class="leader-cc-side right">
+        <article class="card cc-panel cc-gauges-panel">
+          ${[
+            ["546", "运行任务", 82, "cyan"],
+            ["642", "闭环工单", 91, "green"],
+            ["457", "有效影像", 76, "blue"],
+          ].map(([value, label, percent, tone]) => `
+            <div class="cc-gauge">
+              <div class="cc-gauge-ring ${tone}" style="--percent:${percent}">
+                <strong>${value}</strong>
+              </div>
+              <span>${label}</span>
+            </div>
+          `).join("")}
+        </article>
+
+        <article class="card cc-panel cc-group-bars">
+          <div class="cc-panel-title"><span>部门处置对比</span><b>本周</b></div>
+          <div class="cc-group-legend"><span><i class="cyan"></i>受理</span><span><i class="green"></i>结项</span></div>
+          <div class="cc-group-bars-body">
+            ${[78, 64, 91, 57, 83].map((value, index) => `
+              <div class="cc-group-column">
+                <i class="bar-a" style="height:${value}%"></i>
+                <i class="bar-b" style="height:${Math.max(28, value - 18)}%"></i>
+                <span>${["城管", "市政", "排水", "交通", "环卫"][index]}</span>
+              </div>
+            `).join("")}
+          </div>
+        </article>
+
+        <article class="card cc-panel cc-event-panel">
+          <div class="cc-panel-title"><span>最新任务动态</span><b>实时</b></div>
+          <div class="cc-event-list">
+            ${events.map((event, index) => `
+              <div class="cc-event-row">
+                <i class="${["danger", "orange", "cyan", "green"][index]}"></i>
+                <span><b>${escapeHtml(event.title)}</b><small>${escapeHtml(event.region)} · ${escapeHtml(event.source)}</small></span>
+                <em>${escapeHtml(event.priority)}</em>
+              </div>
+            `).join("")}
+          </div>
+        </article>
+      </aside>
+    </section>
+  `;
+}
 
 function leaderChartsMarkup() {
   const trendA = "10,142 94,124 178,132 262,96 346,108 430,72 514,84 598,48";
@@ -110,12 +273,7 @@ function leaderDashboard() {
       `<button class="secondary-btn" data-action="export-report">导出日报</button>
        <button class="primary-btn" data-action="create-task">下达紧急任务</button>`,
     )}
-    <section class="leader-wide-map" aria-label="全域态势主地图">
-      ${mapCanvas({
-        title: "全域态势 · 城市治理一张图 / 巡检、任务、整改、复检叠加",
-        events: EVENTS,
-      })}
-    </section>
+    ${leaderCommandDeck()}
     ${statCards(LEADER_STATS)}
     ${priorityStrip([
       { code: "S0", count: 2, note: "立即响应 · 其中 1 项剩 42 分钟" },

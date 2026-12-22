@@ -295,6 +295,8 @@ try {
       allHaveSvg: icons.every((item) => Boolean(item.querySelector("svg"))),
       iconText: icons.map((item) => item.innerText.trim()).join(""),
       hasSmallEntryLink: Boolean(document.querySelector(".entry-channel-link")),
+      loginHasCityImage: getComputedStyle(document.querySelector(".login-page")).backgroundImage.includes("city-night") ||
+        getComputedStyle(document.querySelector(".login-brand-panel")).backgroundImage.includes("city-night"),
       whiteFill
     };
   })()`);
@@ -303,6 +305,7 @@ try {
   assert.equal(loginAudit.allHaveSvg, true);
   assert.equal(loginAudit.iconText, "");
   assert.equal(loginAudit.hasSmallEntryLink, false);
+  assert.equal(loginAudit.loginHasCityImage, false, "登录页仍包含城市底图");
   assert.equal(loginAudit.whiteFill.length, 0, `登录页存在白色填充：${JSON.stringify(loginAudit.whiteFill.slice(0, 10))}`);
   await screenshot("v2-login.png");
 
@@ -360,16 +363,22 @@ try {
       const leaderTop = await evaluate(`(() => {
         const content = document.querySelector(".content");
         return {
-          secondBlockIsMap: content?.children[1]?.classList.contains("leader-wide-map") || false,
-          hasWideMap: Boolean(document.querySelector(".leader-wide-map .map-card")),
+          secondBlockIsDeck: content?.children[1]?.classList.contains("leader-command-deck") || false,
+          hasCenterMap: Boolean(document.querySelector(".leader-command-deck .cc-center-map .cc-orbit-map")),
+          leftPanels: document.querySelectorAll(".leader-cc-side.left .cc-panel").length,
+          rightPanels: document.querySelectorAll(".leader-cc-side.right .cc-panel").length,
           chartCards: document.querySelectorAll(".leader-chart-card").length,
-          s2Background: getComputedStyle(document.querySelector(".priority-cell.s2")).backgroundColor
+          s2Background: getComputedStyle(document.querySelector(".priority-cell.s2")).backgroundColor,
+          bodyUsesUserCityImage: getComputedStyle(document.body).backgroundImage.includes("city-night.png")
         };
       })()`);
-      assert.equal(leaderTop.secondBlockIsMap, true);
-      assert.equal(leaderTop.hasWideMap, true);
+      assert.equal(leaderTop.secondBlockIsDeck, true);
+      assert.equal(leaderTop.hasCenterMap, true);
+      assert.equal(leaderTop.leftPanels, 3);
+      assert.equal(leaderTop.rightPanels, 3);
       assert.equal(leaderTop.chartCards, 3);
       assert.notEqual(leaderTop.s2Background, "rgb(237, 245, 255)");
+      assert.equal(leaderTop.bodyUsesUserCityImage, true);
     }
     for (const page of item.routes) {
       await auditPageBackgrounds(item.role, page);
@@ -404,6 +413,47 @@ try {
     }
     await screenshot(`v2-${item.role}.png`);
   }
+
+  await command("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const mobileResults = {};
+  for (const item of roleChecks) {
+    await loginInBrowser({ role: item.role, username: item.username, password: item.password, home: item.home });
+    await evaluate(`window.scrollTo(0, 0)`);
+    await sleep(120);
+    mobileResults[item.role] = await evaluate(`(() => {
+      const sidebar = document.querySelector(".sidebar");
+      const content = document.querySelector(".content");
+      const nav = document.querySelector(".side-nav");
+      const deck = document.querySelector(".leader-command-deck");
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        sidebarWidth: sidebar?.getBoundingClientRect().width || 0,
+        contentRight: content?.getBoundingClientRect().right || 0,
+        navScrollable: nav ? nav.scrollWidth >= nav.clientWidth : false,
+        deckColumns: deck ? getComputedStyle(deck).gridTemplateColumns.split(" ").length : null,
+        bodySize: parseFloat(getComputedStyle(document.body).fontSize)
+      };
+    })()`);
+    assert.equal(mobileResults[item.role].overflow, false, `${item.role} 手机端出现横向溢出`);
+    assert.ok(mobileResults[item.role].sidebarWidth <= 390.5, `${item.role} 手机端侧栏宽度异常`);
+    assert.ok(mobileResults[item.role].contentRight <= 391, `${item.role} 手机端内容超出视口`);
+    assert.ok(mobileResults[item.role].bodySize >= 14);
+    if (item.role === "leader") {
+      assert.equal(mobileResults[item.role].deckColumns, 1, "总监督部门指挥大屏手机端未切换为单列");
+    }
+    await screenshot(`v2-mobile-${item.role}.png`);
+  }
+  await command("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
 
   await evaluate(`(async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -461,6 +511,30 @@ try {
     return Number(r) >= 225 && Number(g) >= 225 && Number(b) >= 225 && Number(alpha) >= 0.65;
   }).map((element) => ({ tag: element.tagName, className: String(element.className || "") }))`);
   assert.equal(citizenListWhite.length, 0, `我的上报页存在白色填充：${JSON.stringify(citizenListWhite)}`);
+  await command("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate(`location.hash = "citizen-new"`);
+  await waitForExpression(`location.hash === "#citizen-new" && Boolean(document.querySelector("[data-new-report] form"))`);
+  const citizenMobile = await evaluate(`(() => {
+    const feature = document.querySelector("#citizen-feature").getBoundingClientRect();
+    const controls = [...document.querySelectorAll("#citizen-feature input, #citizen-feature select, #citizen-feature textarea, #citizen-feature button")];
+    return {
+      overflow: document.documentElement.scrollWidth > innerWidth + 1,
+      featureFits: feature.left >= -1 && feature.right <= innerWidth + 1,
+      controlsFit: controls.every((control) => {
+        const rect = control.getBoundingClientRect();
+        return rect.left >= feature.left - 1 && rect.right <= feature.right + 1;
+      })
+    };
+  })()`);
+  assert.equal(citizenMobile.overflow, false, "群众上报页手机端出现横向溢出");
+  assert.equal(citizenMobile.featureFits, true);
+  assert.equal(citizenMobile.controlsFit, true);
+  await screenshot("v2-mobile-citizen-report.png");
   results.citizen = citizenState;
 
   await writeFile(
